@@ -1,0 +1,50 @@
+[gd_scene load_steps=9 format=3]
+
+[ext_resource type="Script" path="res://scripts/ui/hud.gd" id="1_hud"]
+[ext_resource type="Theme" path="res://assets/ui/alto_theme.tres" id="2_theme"]
+[ext_resource type="PackedScene" path="res://scenes/ui/survival_bars.tscn" id="3_bars"]
+[ext_resource type="PackedScene" path="res://scenes/ui/compass.tscn" id="4_compass"]
+[ext_resource type="PackedScene" path="res://scenes/ui/inventory_panel.tscn" id="5_inventory"]
+[ext_resource type="Texture2D" path="res://assets/ui/touch_bag_normal.png" id="6_bag_n"]
+[ext_resource type="Texture2D" path="res://assets/ui/touch_bag_pressed.png" id="7_bag_p"]
+[ext_resource type="PackedScene" path="res://scenes/ui/gear_indicator.tscn" id="8_gear"]
+
+[node name="Hud" type="Control"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+theme = ExtResource("2_theme")
+script = ExtResource("1_hud")
+
+[node name="SurvivalBars" parent="." instance=ExtResource("3_bars")]
+layout_mode = 1
+
+[node name="Compass" parent="." instance=ExtResource("4_compass")]
+layout_mode = 1
+
+[node name="BagButton" type="TextureButton" parent="."]
+layout_mode = 1
+anchors_preset = 1
+anchor_left = 1.0
+anchor_right = 1.0
+offset_left = -108.0
+offset_top = 14.0
+offset_right = -20.0
+offset_bottom = 102.0
+grow_horizontal = 0
+ignore_texture_size = true
+stretch_mode = 5
+texture_normal = ExtResource("6_bag_n")
+texture_pressed = ExtResource("7_bag_p")
+
+[node name="InventoryPanel" parent="." instance=ExtResource("5_inventory")]
+layout_mode = 1
+
+[node name="GearIndicator" parent="." instance=ExtResource("8_gear")]
+layout_mode = 1
+
+[connection signal="pressed" from="BagButton" to="." method="_on_bag_pressed"]

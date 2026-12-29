@@ -1,0 +1,166 @@
+[gd_scene load_steps=29 format=3]
+
+[ext_resource type="Script" path="res://scripts/ui/touch_controls.gd" id="1_ctrl"]
+[ext_resource type="Theme" path="res://assets/ui/alto_theme.tres" id="2_theme"]
+[ext_resource type="Texture2D" path="res://assets/ui/touch_steer_left_normal.png" id="3_sl_n"]
+[ext_resource type="Texture2D" path="res://assets/ui/touch_steer_left_pressed.png" id="4_sl_p"]
+[ext_resource type="Texture2D" path="res://assets/ui/touch_steer_right_normal.png" id="5_sr_n"]
+[ext_resource type="Texture2D" path="res://assets/ui/touch_steer_right_pressed.png" id="6_sr_p"]
+[ext_resource type="Texture2D" path="res://assets/ui/touch_brake_normal.png" id="7_br_n"]
+[ext_resource type="Texture2D" path="res://assets/ui/touch_brake_pressed.png" id="8_br_p"]
+[ext_resource type="Texture2D" path="res://assets/ui/touch_pedal_normal.png" id="9_pd_n"]
+[ext_resource type="Texture2D" path="res://assets/ui/touch_pedal_pressed.png" id="10_pd_p"]
+[ext_resource type="Texture2D" path="res://assets/ui/touch_reset_normal.png" id="11_rs_n"]
+[ext_resource type="Texture2D" path="res://assets/ui/touch_reset_pressed.png" id="12_rs_p"]
+[ext_resource type="Texture2D" path="res://assets/ui/touch_interact_normal.png" id="13_in_n"]
+[ext_resource type="Texture2D" path="res://assets/ui/touch_interact_pressed.png" id="14_in_p"]
+[ext_resource type="Script" path="res://scripts/ui/walk_stick.gd" id="15_joy"]
+[ext_resource type="Texture2D" path="res://assets/ui/touch_status_normal.png" id="16_st_n"]
+[ext_resource type="Texture2D" path="res://assets/ui/touch_status_pressed.png" id="17_st_p"]
+[ext_resource type="Texture2D" path="res://assets/ui/touch_shift_up_normal.png" id="18_su_n"]
+[ext_resource type="Texture2D" path="res://assets/ui/touch_shift_up_pressed.png" id="19_su_p"]
+[ext_resource type="Texture2D" path="res://assets/ui/touch_shift_down_normal.png" id="20_sd_n"]
+[ext_resource type="Texture2D" path="res://assets/ui/touch_shift_down_pressed.png" id="21_sd_p"]
+
+[sub_resource type="CircleShape2D" id="CircleShape2D_steer"]
+radius = 142.0
+
+[sub_resource type="CircleShape2D" id="CircleShape2D_brake"]
+radius = 134.0
+
+[sub_resource type="CircleShape2D" id="CircleShape2D_pedal"]
+radius = 178.0
+
+[sub_resource type="CircleShape2D" id="CircleShape2D_reset"]
+radius = 92.0
+
+[sub_resource type="CircleShape2D" id="CircleShape2D_interact"]
+radius = 112.0
+
+[sub_resource type="CircleShape2D" id="CircleShape2D_status"]
+radius = 208.0
+
+[sub_resource type="CircleShape2D" id="CircleShape2D_shift"]
+radius = 100.0
+
+[node name="TouchControls" type="Control"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+theme = ExtResource("2_theme")
+script = ExtResource("1_ctrl")
+
+[node name="Joystick" type="Control" parent="."]
+layout_mode = 1
+offset_right = 184.0
+offset_bottom = 184.0
+mouse_filter = 2
+script = ExtResource("15_joy")
+
+[node name="SteerLeft" type="TouchScreenButton" parent="."]
+position = Vector2(59.8, 435.72)
+scale = Vector2(0.5, 0.5)
+texture_normal = ExtResource("3_sl_n")
+texture_pressed = ExtResource("4_sl_p")
+shape = SubResource("CircleShape2D_steer")
+shape_centered = true
+passby_press = false
+action = &"steer_left"
+
+[node name="SteerRight" type="TouchScreenButton" parent="."]
+position = Vector2(212.8, 435.72)
+scale = Vector2(0.5, 0.5)
+texture_normal = ExtResource("5_sr_n")
+texture_pressed = ExtResource("6_sr_p")
+shape = SubResource("CircleShape2D_steer")
+shape_centered = true
+passby_press = false
+action = &"steer_right"
+
+[node name="Brake" type="TouchScreenButton" parent="."]
+position = Vector2(1026.84, 440.48)
+scale = Vector2(0.5, 0.5)
+texture_normal = ExtResource("7_br_n")
+texture_pressed = ExtResource("8_br_p")
+shape = SubResource("CircleShape2D_brake")
+shape_centered = true
+passby_press = false
+action = &"brake"
+
+[node name="Pedal" type="TouchScreenButton" parent="."]
+position = Vector2(1209.92, 395.24)
+scale = Vector2(0.5, 0.5)
+texture_normal = ExtResource("9_pd_n")
+texture_pressed = ExtResource("10_pd_p")
+shape = SubResource("CircleShape2D_pedal")
+shape_centered = true
+passby_press = false
+action = &"accelerate"
+
+[node name="Reset" type="TouchScreenButton" parent="."]
+position = Vector2(1321.84, 24.16)
+scale = Vector2(0.5, 0.5)
+texture_normal = ExtResource("11_rs_n")
+texture_pressed = ExtResource("12_rs_p")
+shape = SubResource("CircleShape2D_reset")
+shape_centered = true
+passby_press = false
+action = &"reset"
+
+[node name="Interact" type="TouchScreenButton" parent="."]
+position = Vector2(1041.8, 454.48)
+scale = Vector2(0.5, 0.5)
+texture_normal = ExtResource("13_in_n")
+texture_pressed = ExtResource("14_in_p")
+shape = SubResource("CircleShape2D_interact")
+shape_centered = true
+passby_press = false
+action = &"interact"
+
+[node name="Status" type="TouchScreenButton" parent="."]
+visible = false
+position = Vector2(768.0, 458.48)
+scale = Vector2(0.5, 0.5)
+texture_normal = ExtResource("16_st_n")
+texture_pressed = ExtResource("17_st_p")
+shape = SubResource("CircleShape2D_status")
+shape_centered = true
+passby_press = false
+
+[node name="ShiftUp" type="TouchScreenButton" parent="."]
+position = Vector2(1200.0, 240.0)
+scale = Vector2(0.5, 0.5)
+texture_normal = ExtResource("18_su_n")
+texture_pressed = ExtResource("19_su_p")
+shape = SubResource("CircleShape2D_shift")
+shape_centered = true
+passby_press = false
+action = &"shift_up"
+
+[node name="ShiftDown" type="TouchScreenButton" parent="."]
+position = Vector2(1060.0, 240.0)
+scale = Vector2(0.5, 0.5)
+texture_normal = ExtResource("20_sd_n")
+texture_pressed = ExtResource("21_sd_p")
+shape = SubResource("CircleShape2D_shift")
+shape_centered = true
+passby_press = false
+action = &"shift_down"
+
+[node name="ActionHint" type="Label" parent="."]
+visible = false
+offset_left = 1000.0
+offset_top = 380.0
+offset_right = 1280.0
+offset_bottom = 414.0
+mouse_filter = 2
+theme_override_font_sizes/font_size = 22
+text = "Mount"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[connection signal="pressed" from="Status" to="." method="_on_status_pressed"]

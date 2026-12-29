@@ -1,0 +1,44 @@
+[gd_scene format=3 uid="uid://cl74xhhstfqpy"]
+
+[ext_resource type="Script" uid="uid://dmtfqfibvipxl" path="res://scripts/bike/bike.gd" id="1_bike"]
+[ext_resource type="Script" uid="uid://d010y4uc1nahy" path="res://scripts/bike/bike_rig.gd" id="2_rig"]
+[ext_resource type="PackedScene" uid="uid://b3ycpndeltm7x" path="res://assets/bike/red_bicycle.glb" id="3_model"]
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_chassis"]
+size = Vector3(0.45, 1.15, 1.35)
+
+[node name="Bike" type="RigidBody3D" unique_id=908423348]
+mass = 85.0
+center_of_mass_mode = 1
+center_of_mass = Vector3(0, 0.55, 0.05)
+linear_damp_mode = 1
+linear_damp = 0.0
+angular_damp_mode = 1
+angular_damp = 0.0
+gravity_scale = 1.0
+continuous_cd = true
+contact_monitor = true
+max_contacts_reported = 4
+can_sleep = false
+script = ExtResource("1_bike")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="." unique_id=2071874409]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 0.05)
+shape = SubResource("BoxShape3D_chassis")
+
+[node name="FrontWheelMount" type="Marker3D" parent="." unique_id=1111111111]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.56, -0.59)
+
+[node name="RearWheelMount" type="Marker3D" parent="." unique_id=2222222222]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.56, 0.56)
+
+[node name="VisualPivot" type="Node3D" parent="." unique_id=2039499455]
+
+[node name="Rig" type="Node3D" parent="VisualPivot" unique_id=33886740]
+script = ExtResource("2_rig")
+
+[node name="Model" parent="VisualPivot/Rig" instance=ExtResource("3_model")]
+
+[node name="RiderCamera" type="Camera3D" parent="VisualPivot" unique_id=967096156]
+transform = Transform3D(1, 0, 0, 0, 0.97803, 0.20846, 0, -0.20846, 0.97803, 0, 1.42, 0.22)
+fov = 76.0

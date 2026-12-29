@@ -1,0 +1,97 @@
+[gd_scene load_steps=10 format=3]
+
+[ext_resource type="PackedScene" path="res://scenes/bike/bike.tscn" id="1_bike"]
+[ext_resource type="PackedScene" path="res://scenes/ui/touch_controls.tscn" id="2_touch"]
+[ext_resource type="PackedScene" path="res://scenes/player/player.tscn" id="3_player"]
+
+[sub_resource type="Environment" id="Environment_test"]
+background_mode = 1
+background_color = Color(0.55, 0.72, 0.9, 1)
+ambient_light_source = 2
+ambient_light_color = Color(0.85, 0.9, 0.95, 1)
+ambient_light_energy = 0.6
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_ground"]
+size = Vector3(400, 1, 400)
+
+[sub_resource type="StandardMaterial3D" id="Material_ground"]
+albedo_color = Color(0.36, 0.45, 0.36, 1)
+roughness = 0.95
+
+[sub_resource type="BoxMesh" id="BoxMesh_ground"]
+material = SubResource("Material_ground")
+size = Vector3(400, 1, 400)
+
+[sub_resource type="StandardMaterial3D" id="Material_marker"]
+albedo_color = Color(0.9, 0.9, 0.85, 1)
+roughness = 0.8
+
+[sub_resource type="BoxMesh" id="BoxMesh_marker"]
+material = SubResource("Material_marker")
+size = Vector3(8, 0.04, 0.4)
+
+[node name="TestGround" type="Node3D"]
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+environment = SubResource("Environment_test")
+
+[node name="Sun" type="DirectionalLight3D" parent="."]
+rotation_degrees = Vector3(-50, 30, 0)
+shadow_enabled = true
+
+[node name="Ground" type="StaticBody3D" parent="."]
+collision_layer = 1
+collision_mask = 0
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="Ground"]
+position = Vector3(0, -0.5, 0)
+shape = SubResource("BoxShape3D_ground")
+
+[node name="MeshInstance3D" type="MeshInstance3D" parent="Ground"]
+position = Vector3(0, -0.5, 0)
+mesh = SubResource("BoxMesh_ground")
+
+[node name="Markers" type="Node3D" parent="."]
+
+[node name="Marker1" type="MeshInstance3D" parent="Markers"]
+position = Vector3(0, 0.02, -10)
+mesh = SubResource("BoxMesh_marker")
+
+[node name="Marker2" type="MeshInstance3D" parent="Markers"]
+position = Vector3(0, 0.02, -20)
+mesh = SubResource("BoxMesh_marker")
+
+[node name="Marker3" type="MeshInstance3D" parent="Markers"]
+position = Vector3(0, 0.02, -30)
+mesh = SubResource("BoxMesh_marker")
+
+[node name="Marker4" type="MeshInstance3D" parent="Markers"]
+position = Vector3(0, 0.02, -40)
+mesh = SubResource("BoxMesh_marker")
+
+[node name="Marker5" type="MeshInstance3D" parent="Markers"]
+position = Vector3(0, 0.02, -50)
+mesh = SubResource("BoxMesh_marker")
+
+[node name="Marker6" type="MeshInstance3D" parent="Markers"]
+position = Vector3(0, 0.02, -60)
+mesh = SubResource("BoxMesh_marker")
+
+[node name="Marker7" type="MeshInstance3D" parent="Markers"]
+position = Vector3(0, 0.02, -70)
+mesh = SubResource("BoxMesh_marker")
+
+[node name="Marker8" type="MeshInstance3D" parent="Markers"]
+position = Vector3(0, 0.02, -80)
+mesh = SubResource("BoxMesh_marker")
+
+[node name="Bike" parent="." instance=ExtResource("1_bike")]
+position = Vector3(0, 0.02, 0)
+
+[node name="Player" parent="." instance=ExtResource("3_player")]
+transform = Transform3D(0.8166, 0, 0.5772, 0, 1, 0, -0.5772, 0, 0.8166, 1.2, 0.05, 1.7)
+
+[node name="HUD" type="CanvasLayer" parent="."]
+
+[node name="TouchControls" parent="HUD" instance=ExtResource("2_touch")]
+

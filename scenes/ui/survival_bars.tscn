@@ -1,0 +1,116 @@
+[gd_scene load_steps=9 format=3]
+
+[ext_resource type="Script" path="res://scripts/ui/survival_bars.gd" id="1_bars"]
+[ext_resource type="Texture2D" path="res://assets/ui/icon_stamina.png" id="2_i_stamina"]
+[ext_resource type="Texture2D" path="res://assets/ui/icon_hydration.png" id="3_i_hydration"]
+[ext_resource type="Texture2D" path="res://assets/ui/icon_hunger.png" id="4_i_hunger"]
+[ext_resource type="Texture2D" path="res://assets/ui/bar_bg.png" id="5_bar_bg"]
+[ext_resource type="Texture2D" path="res://assets/ui/bar_fill_stamina.png" id="6_fill_stamina"]
+[ext_resource type="Texture2D" path="res://assets/ui/bar_fill_hydration.png" id="7_fill_hydration"]
+[ext_resource type="Texture2D" path="res://assets/ui/bar_fill_hunger.png" id="8_fill_hunger"]
+
+[node name="SurvivalBars" type="VBoxContainer"]
+anchors_preset = -1
+anchor_left = 0.0
+anchor_top = 0.0
+anchor_right = 0.0
+anchor_bottom = 0.0
+offset_left = 20.0
+offset_top = 16.0
+offset_right = 264.0
+offset_bottom = 124.0
+grow_horizontal = 1
+grow_vertical = 1
+mouse_filter = 2
+theme_override_constants/separation = 6
+script = ExtResource("1_bars")
+
+[node name="StaminaRow" type="HBoxContainer" parent="."]
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 8
+
+[node name="Icon" type="TextureRect" parent="StaminaRow"]
+custom_minimum_size = Vector2(28, 28)
+layout_mode = 2
+size_flags_vertical = 4
+mouse_filter = 2
+texture = ExtResource("2_i_stamina")
+expand_mode = 1
+stretch_mode = 5
+
+[node name="Bar" type="TextureProgressBar" parent="StaminaRow"]
+custom_minimum_size = Vector2(190, 20)
+layout_mode = 2
+size_flags_vertical = 4
+mouse_filter = 2
+max_value = 1.0
+step = 0.001
+value = 1.0
+nine_patch_stretch = true
+stretch_margin_left = 11
+stretch_margin_top = 11
+stretch_margin_right = 11
+stretch_margin_bottom = 11
+texture_under = ExtResource("5_bar_bg")
+texture_progress = ExtResource("6_fill_stamina")
+
+[node name="HydrationRow" type="HBoxContainer" parent="."]
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 8
+
+[node name="Icon" type="TextureRect" parent="HydrationRow"]
+custom_minimum_size = Vector2(28, 28)
+layout_mode = 2
+size_flags_vertical = 4
+mouse_filter = 2
+texture = ExtResource("3_i_hydration")
+expand_mode = 1
+stretch_mode = 5
+
+[node name="Bar" type="TextureProgressBar" parent="HydrationRow"]
+custom_minimum_size = Vector2(190, 20)
+layout_mode = 2
+size_flags_vertical = 4
+mouse_filter = 2
+max_value = 1.0
+step = 0.001
+value = 1.0
+nine_patch_stretch = true
+stretch_margin_left = 11
+stretch_margin_top = 11
+stretch_margin_right = 11
+stretch_margin_bottom = 11
+texture_under = ExtResource("5_bar_bg")
+texture_progress = ExtResource("7_fill_hydration")
+
+[node name="HungerRow" type="HBoxContainer" parent="."]
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 8
+
+[node name="Icon" type="TextureRect" parent="HungerRow"]
+custom_minimum_size = Vector2(28, 28)
+layout_mode = 2
+size_flags_vertical = 4
+mouse_filter = 2
+texture = ExtResource("4_i_hunger")
+expand_mode = 1
+stretch_mode = 5
+
+[node name="Bar" type="TextureProgressBar" parent="HungerRow"]
+custom_minimum_size = Vector2(190, 20)
+layout_mode = 2
+size_flags_vertical = 4
+mouse_filter = 2
+max_value = 1.0
+step = 0.001
+value = 1.0
+nine_patch_stretch = true
+stretch_margin_left = 11
+stretch_margin_top = 11
+stretch_margin_right = 11
+stretch_margin_bottom = 11
+texture_under = ExtResource("5_bar_bg")
+texture_progress = ExtResource("8_fill_hunger")

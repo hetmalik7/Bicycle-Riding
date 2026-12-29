@@ -1,0 +1,134 @@
+[gd_scene load_steps=12 format=3]
+
+[ext_resource type="Script" path="res://scripts/world/TerrainGenerator.gd" id="1_terrain"]
+[ext_resource type="PackedScene" path="res://scenes/bike/bike.tscn" id="2_bike"]
+[ext_resource type="PackedScene" path="res://scenes/ui/touch_controls.tscn" id="3_touch"]
+[ext_resource type="PackedScene" path="res://scenes/player/player.tscn" id="4_player"]
+[ext_resource type="Shader" path="res://assets/world/day_night_sky.gdshader" id="5_sky"]
+[ext_resource type="Script" path="res://scripts/world/day_night_cycle.gd" id="6_cycle"]
+[ext_resource type="PackedScene" path="res://scenes/ui/hud.tscn" id="7_hud"]
+
+[sub_resource type="ShaderMaterial" id="SkyMat_world"]
+shader = ExtResource("5_sky")
+shader_parameter/sun_dir = Vector3(-0.77, 0.54, 0.34)
+shader_parameter/moon_dir = Vector3(0.77, -0.54, -0.34)
+shader_parameter/zenith_color = Vector3(0.16, 0.38, 0.74)
+shader_parameter/horizon_color = Vector3(0.62, 0.78, 0.95)
+shader_parameter/ground_color = Vector3(0.34, 0.44, 0.57)
+shader_parameter/haze_color = Vector3(0.88, 0.92, 0.97)
+shader_parameter/sun_haze_color = Vector3(1, 0.84, 0.63)
+shader_parameter/sun_color = Vector3(1, 0.84, 0.63)
+shader_parameter/moon_color = Vector3(0.8, 0.87, 1)
+shader_parameter/sky_curve = 0.42
+shader_parameter/haze_strength = 0.52
+shader_parameter/haze_width = 8.0
+shader_parameter/sun_haze = 1.0
+shader_parameter/sun_intensity = 1.0
+shader_parameter/moon_intensity = 0.0
+shader_parameter/star_intensity = 0.0
+
+[sub_resource type="Sky" id="Sky_world"]
+sky_material = SubResource("SkyMat_world")
+process_mode = 2
+radiance_size = 2
+
+[sub_resource type="Environment" id="Env_world"]
+background_mode = 2
+sky = SubResource("Sky_world")
+ambient_light_source = 2
+ambient_light_color = Color(0.86, 0.74, 0.62, 1)
+ambient_light_sky_contribution = 0.6
+ambient_light_energy = 0.78
+tonemap_mode = 3
+tonemap_exposure = 1.0
+tonemap_white = 6.0
+fog_enabled = false
+fog_mode = 1
+fog_light_color = Color(0.88, 0.92, 0.97, 1)
+fog_light_energy = 1.0
+fog_sun_scatter = 0.35
+fog_density = 1.0
+fog_sky_affect = 0.15
+fog_depth_curve = 1.5
+fog_depth_begin = 44.0
+fog_depth_end = 200.0
+fog_height = 1.2
+fog_height_density = 0.12
+volumetric_fog_enabled = false
+volumetric_fog_density = 0.008
+volumetric_fog_albedo = Color(0.91, 0.94, 0.97, 1)
+volumetric_fog_emission = Color(0.88, 0.92, 0.97, 1)
+volumetric_fog_emission_energy = 0.06
+volumetric_fog_gi_inject = 0.0
+volumetric_fog_anisotropy = 0.45
+volumetric_fog_length = 64.0
+volumetric_fog_detail_spread = 2.0
+volumetric_fog_ambient_inject = 0.2
+volumetric_fog_sky_affect = 0.25
+volumetric_fog_temporal_reprojection_enabled = true
+volumetric_fog_temporal_reprojection_amount = 0.9
+adjustment_enabled = true
+adjustment_brightness = 1.0
+adjustment_contrast = 1.03
+adjustment_saturation = 1.02
+
+[sub_resource type="FogMaterial" id="FogMat_ground"]
+density = 0.018
+albedo = Color(0.88, 0.92, 0.97, 1)
+emission = Color(0.1056, 0.1104, 0.1164, 1)
+height_falloff = 0.8
+edge_fade = 0.35
+
+[node name="World" type="Node3D"]
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+environment = SubResource("Env_world")
+
+[node name="Sun" type="DirectionalLight3D" parent="."]
+rotation_degrees = Vector3(-24, -52, 0)
+light_color = Color(1, 0.84, 0.66, 1)
+light_energy = 1.25
+light_angular_distance = 1.8
+shadow_enabled = true
+shadow_opacity = 0.78
+shadow_blur = 2.0
+directional_shadow_max_distance = 48.0
+directional_shadow_fade_start = 0.8
+sky_mode = 1
+
+[node name="Moon" type="DirectionalLight3D" parent="."]
+visible = false
+rotation_degrees = Vector3(-72, 0, 0)
+light_color = Color(0.62, 0.74, 1, 1)
+light_energy = 0.0
+light_angular_distance = 2.4
+shadow_enabled = false
+shadow_opacity = 0.4
+shadow_blur = 2.5
+directional_shadow_max_distance = 36.0
+directional_shadow_fade_start = 0.8
+sky_mode = 1
+
+[node name="GroundFog" type="FogVolume" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.5, 0)
+size = Vector3(140, 18, 140)
+material = SubResource("FogMat_ground")
+shape = 3
+
+[node name="TerrainGenerator" type="Node3D" parent="."]
+script = ExtResource("1_terrain")
+
+[node name="Bike" parent="." instance=ExtResource("2_bike")]
+position = Vector3(0, 0.02, 0)
+
+[node name="Player" parent="." instance=ExtResource("4_player")]
+transform = Transform3D(0.8166, 0, 0.5772, 0, 1, 0, -0.5772, 0, 0.8166, 1.2, 0.05, 1.7)
+
+[node name="HUD" type="CanvasLayer" parent="."]
+
+[node name="Hud" parent="HUD" instance=ExtResource("7_hud")]
+
+[node name="TouchControls" parent="HUD" instance=ExtResource("3_touch")]
+
+[node name="DayNightCycle" type="Node" parent="."]
+script = ExtResource("6_cycle")
