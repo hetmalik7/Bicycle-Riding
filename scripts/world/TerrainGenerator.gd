@@ -172,6 +172,13 @@ extends Node3D
 
 const TERRAIN_SHADER: Shader = preload("res://assets/world/terrain.gdshader")
 const WATER_SHADER: Shader = preload("res://assets/world/water.gdshader")
+# CC0 PolyHaven ground textures (assets/cc0/polyhaven/tex, 512 px).
+const TEX_GRASS: Texture2D = preload("res://assets/cc0/polyhaven/tex/grass.jpg")
+const TEX_DIRT: Texture2D = preload("res://assets/cc0/polyhaven/tex/forest_floor.jpg")
+const TEX_ROCK: Texture2D = preload("res://assets/cc0/polyhaven/tex/rock.jpg")
+const TEX_MUD: Texture2D = preload("res://assets/cc0/polyhaven/tex/mud_trail.jpg")
+const TEX_WET: Texture2D = preload("res://assets/cc0/polyhaven/tex/mud_wet.jpg")
+const TEX_ASPHALT: Texture2D = preload("res://assets/cc0/polyhaven/tex/asphalt.jpg")
 
 # Noise set slots (see _make_noise_set).
 const _N_ROLLING := 0
@@ -199,6 +206,9 @@ var _road_anchor: float = 0.0
 var _material: ShaderMaterial
 var _water_material: ShaderMaterial
 var _chunks: Dictionary = {}      # Vector2i -> StaticBody3D
+## Vector2i -> per-vertex mesh fields of the loaded chunk (heights, normal_y,
+## road/mud/stream distance, water depth) for cheap deterministic prop scatter.
+var _prop_grids: Dictionary = {}
 var _requested: Dictionary = {}   # Vector2i -> true (queued on worker / in flight)
 var _last_target_chunk: Vector2i
 var _target: Node3D = null
@@ -447,6 +457,7 @@ func _unload_far(tc: Vector2i) -> void:
 		if maxi(absi(key.x - tc.x), absi(key.y - tc.y)) > unload_radius:
 			var body: StaticBody3D = _chunks[key]
 			_chunks.erase(key)
+			_prop_grids.erase(key)
 			remove_child(body)
 			body.queue_free()
 
@@ -511,7 +522,63 @@ func _instantiate_chunk(data: Dictionary) -> void:
 	collider.shape = data["shape"]
 	body.add_child(collider)
 
+	_store_prop_grid(key, arrays)
 	_chunks[key] = body
+
+
+## Caches the chunk's per-vertex placement fields (local space, res x res) so
+## props can query heights, slope, road / mud / stream distance and water depth
+## without re-running the full terrain evaluation per candidate point. Road and
+## mud store the raw route field + gradient (absolute) exactly as the terrain
+## shader receives them via CUSTOM0 / UV, so sampling can reproduce the shader's
+## |field| / |gradient| distance on the rendered triangles.
+func _store_prop_grid(key: Vector2i, arrays: Array) -> void:
+	var res := maxi(2, chunk_resolution)
+	var count := res * res
+	var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
+	var uvs: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV]
+	var uv2: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV2]
+	var custom0: PackedFloat32Array = arrays[Mesh.ARRAY_CUSTOM0]
+	var heights := PackedFloat32Array()
+	var normal_y := PackedFloat32Array()
+	var road_f := PackedFloat32Array()
+	var road_g := PackedFloat32Array()
+	var mud_f := PackedFloat32Array()
+	var mud_g := PackedFloat32Array()
+	var stream_h := PackedFloat32Array()
+	var stream_d := PackedFloat32Array()
+	for arr: PackedFloat32Array in [heights, normal_y, road_f, road_g, mud_f, mud_g, stream_h, stream_d]:
+		arr.resize(count)
+	var road_on: bool = roads_enabled and road_half_width > 0.001
+	var trail_on: bool = trails_enabled and trail_half_width > 0.001
+	for v in count:
+		heights[v] = verts[v].y
+		normal_y[v] = normals[v].y
+		road_f[v] = custom0[v * 4] if road_on else 1e6
+		road_g[v] = custom0[v * 4 + 1] if road_on else 1.0
+		mud_f[v] = uvs[v].x if trail_on else 1e6
+		mud_g[v] = uvs[v].y if trail_on else 1.0
+		stream_h[v] = uv2[v].x
+		stream_d[v] = uv2[v].y
+	_prop_grids[key] = {
+		"res": res,
+		"cell": chunk_size / float(res - 1),
+		"heights": heights,
+		"normal_y": normal_y,
+		"road_f": road_f,
+		"road_g": road_g,
+		"mud_f": mud_f,
+		"mud_g": mud_g,
+		"stream_h": stream_h,
+		"stream_d": stream_d,
+	}
+
+
+## Per-vertex placement fields for a loaded chunk, or an empty Dictionary when
+## the chunk is not loaded. Read-only: shared with the terrain generator.
+func get_chunk_prop_grid(key: Vector2i) -> Dictionary:
+	return _prop_grids.get(key, {}) as Dictionary
 
 
 func _worker_loop() -> void:
@@ -1044,4 +1111,10 @@ func _make_material() -> ShaderMaterial:
 	mat.set_shader_parameter("road_half_width", road_half_width if roads_enabled else 0.0)
 	mat.set_shader_parameter("road_color", Vector3(road_color.r, road_color.g, road_color.b))
 	mat.set_shader_parameter("road_line_color", Vector3(road_line_color.r, road_line_color.g, road_line_color.b))
+	mat.set_shader_parameter("grass_tex", TEX_GRASS)
+	mat.set_shader_parameter("dirt_tex", TEX_DIRT)
+	mat.set_shader_parameter("rock_tex", TEX_ROCK)
+	mat.set_shader_parameter("mud_tex", TEX_MUD)
+	mat.set_shader_parameter("wet_tex", TEX_WET)
+	mat.set_shader_parameter("asphalt_tex", TEX_ASPHALT)
 	return mat

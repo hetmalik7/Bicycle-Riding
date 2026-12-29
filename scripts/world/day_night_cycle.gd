@@ -12,7 +12,7 @@ extends Node
 ## Seconds for one full day -> night -> day loop.
 @export var cycle_duration: float = 600.0
 ## Time of day at start: 0 = midnight, 0.25 = sunrise, 0.5 = noon, 0.75 = sunset.
-@export_range(0.0, 1.0, 0.001) var start_time: float = 0.64
+@export_range(0.0, 1.0, 0.001) var start_time: float = 0.70
 ## Advance the cycle automatically in _process.
 @export var auto_advance: bool = true
 ## Orbit tilt in degrees: noon sun elevation = 90 - tilt.
@@ -26,32 +26,32 @@ extends Node
 @export var ground_fog_path: NodePath = ^"../GroundFog"
 
 @export_group("Lights")
-@export var max_sun_energy: float = 1.25
-@export var sun_day_color: Color = Color(1.0, 0.84, 0.66)
-@export var sun_horizon_color: Color = Color(1.0, 0.48, 0.22)
+@export var max_sun_energy: float = 1.46
+@export var sun_day_color: Color = Color(1.0, 0.85, 0.66)
+@export var sun_horizon_color: Color = Color(1.0, 0.48, 0.20)
 @export var max_moon_energy: float = 0.34
 @export var moon_light_color: Color = Color(0.62, 0.74, 1.0)
 ## Brightness of the moon disc and halo in the sky shader.
 @export var moon_sky_color: Color = Color(0.80, 0.87, 1.0)
 
 @export_group("Sky")
-@export var zenith_day_color: Color = Color(0.12, 0.34, 0.74)
-@export var zenith_dusk_color: Color = Color(0.16, 0.19, 0.44)
+@export var zenith_day_color: Color = Color(0.18, 0.40, 0.72)
+@export var zenith_dusk_color: Color = Color(0.34, 0.27, 0.50)
 @export var zenith_night_color: Color = Color(0.012, 0.022, 0.06)
-@export var horizon_day_color: Color = Color(0.60, 0.77, 0.96)
-@export var horizon_dusk_color: Color = Color(0.86, 0.48, 0.42)
+@export var horizon_day_color: Color = Color(0.88, 0.82, 0.74)
+@export var horizon_dusk_color: Color = Color(0.92, 0.52, 0.36)
 @export var horizon_night_color: Color = Color(0.045, 0.07, 0.14)
-@export var haze_day_color: Color = Color(0.88, 0.92, 0.97)
-@export var haze_dusk_color: Color = Color(1.0, 0.64, 0.36)
+@export var haze_day_color: Color = Color(0.99, 0.89, 0.74)
+@export var haze_dusk_color: Color = Color(1.0, 0.66, 0.40)
 @export var haze_night_color: Color = Color(0.10, 0.14, 0.25)
-@export var sun_glow_day_color: Color = Color(1.0, 0.90, 0.74)
-@export var sun_glow_dusk_color: Color = Color(1.0, 0.46, 0.20)
+@export var sun_glow_day_color: Color = Color(1.0, 0.82, 0.58)
+@export var sun_glow_dusk_color: Color = Color(1.0, 0.44, 0.18)
 
 @export_group("Ambient")
-@export var ambient_day_color: Color = Color(0.86, 0.74, 0.62)
+@export var ambient_day_color: Color = Color(0.80, 0.78, 0.86)
 @export var ambient_night_color: Color = Color(0.20, 0.28, 0.50)
-@export var ambient_day_energy: float = 0.78
-@export var ambient_night_energy: float = 0.95
+@export var ambient_day_energy: float = 0.86
+@export var ambient_night_energy: float = 0.98
 ## Minimum ambient energy held through sunset/sunrise so unlit hill faces keep shading.
 @export var ambient_dusk_min_energy: float = 0.32
 ## Warm purple-orange tint mixed into ambient light at twilight.
@@ -203,7 +203,7 @@ func _apply_sky(sy: float, my: float) -> void:
 	_sky_mat.set_shader_parameter("sun_haze_color", _v3(sun_col))
 	_sky_mat.set_shader_parameter("sun_color", _v3(sun_col))
 	_sky_mat.set_shader_parameter("moon_color", _v3(moon_sky_color))
-	_sky_mat.set_shader_parameter("haze_strength", clampf(lerpf(0.32, 0.52, daylight) + 0.35 * twilight, 0.0, 1.0))
+	_sky_mat.set_shader_parameter("haze_strength", clampf(lerpf(0.40, 0.58, daylight) + 0.35 * twilight, 0.0, 1.0))
 	_sky_mat.set_shader_parameter("sun_haze", smoothstep(-0.12, 0.06, sy))
 	_sky_mat.set_shader_parameter("sun_intensity", smoothstep(-0.12, 0.01, sy))
 	_sky_mat.set_shader_parameter("moon_intensity", smoothstep(-0.04, 0.12, my) * (0.35 + 0.65 * night))

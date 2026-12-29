@@ -7,16 +7,16 @@ shader_type sky;
 uniform vec3 sun_dir = vec3(-0.68, 0.45, 0.3);
 uniform vec3 moon_dir = vec3(0.68, -0.45, -0.3);
 
-uniform vec3 zenith_color : source_color = vec3(0.16, 0.38, 0.74);
-uniform vec3 horizon_color : source_color = vec3(0.62, 0.78, 0.95);
+uniform vec3 zenith_color : source_color = vec3(0.20, 0.42, 0.72);
+uniform vec3 horizon_color : source_color = vec3(0.86, 0.80, 0.74);
 uniform vec3 ground_color : source_color = vec3(0.30, 0.34, 0.38);
 // Haze band hugging the horizon; sun_haze_color tints the side facing the sun.
-uniform vec3 haze_color : source_color = vec3(0.88, 0.92, 0.97);
-uniform vec3 sun_haze_color : source_color = vec3(1.0, 0.78, 0.55);
+uniform vec3 haze_color : source_color = vec3(0.98, 0.88, 0.74);
+uniform vec3 sun_haze_color : source_color = vec3(1.0, 0.86, 0.66);
 uniform vec3 sun_color : source_color = vec3(1.0, 0.92, 0.78);
 uniform vec3 moon_color : source_color = vec3(0.80, 0.87, 1.0);
 
-uniform float sky_curve = 0.42;
+uniform float sky_curve = 0.58;
 uniform float haze_strength = 0.55;
 uniform float haze_width = 8.0;
 uniform float sun_haze = 0.8;
@@ -95,10 +95,10 @@ void sky() {
 	if (sun_intensity > 0.001) {
 		float ang = acos(clamp(dot(dir, sdir), -1.0, 1.0));
 		float disc = 1.0 - smoothstep(0.009, 0.014, ang);
-		float halo = exp(-ang * 20.0) * 0.75 + exp(-ang * 5.0) * 0.22;
+		float halo = exp(-ang * 16.0) * 0.80 + exp(-ang * 3.2) * 0.30;
 		float vis = smoothstep(-0.015, 0.03, dir.y);
 		vec3 disc_col = mix(sun_color, vec3(1.0, 0.96, 0.86), 0.45);
-		col += (disc_col * disc * 4.5 + sun_color * halo * 0.55) * sun_intensity * vis;
+		col += (disc_col * disc * 2.4 + sun_color * halo * 0.62) * sun_intensity * vis;
 	}
 
 	// Soft moon disc with halo and subtle surface shading.

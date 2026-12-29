@@ -301,3 +301,52 @@ Wait for user go-ahead. Options: (a) tune gear/stamina numbers after a phone rid
 
 ### Exact next step
 On user go-ahead: step 1 look pass (golden-hour lighting/fog + richer terrain colours, no new assets) and/or step 2 (approved trees/props via MultiMesh); optionally reduce `road_frequency` for fewer, longer street loops. Phase B/C and Android export still on hold.
+
+---
+
+## 2026-12-29 — Look pass (branch `look-cc0`, uncommitted): golden hour + CC0 ground textures and forest props
+
+### Done
+- **CC0 assets:** Quaternius Ultimate Stylized Nature FBX (PineTree_1..5, Rock_1..5, Bush, Bush_Large, Bush_Small, Grass_Small, Grass_Large; Grass_Large unused) + PolyHaven textures (leafy_grass, forest_ground_04, mossy_rock, brown_mud_leaves_01, brown_mud_02, asphalt_02) downscaled to 512 px. Foliage textures recoloured/downscaled by `tools/recolour_foliage.py` (output verified byte-identical to `assets/cc0/quaternius_nature/tex/`). Sources, CC0 proof and re-download commands in `LICENSES.md`. All under `assets/cc0/`.
+- **Terrain shader** (`assets/world/terrain.gdshader`): 6 texture uniforms bound in `TerrainGenerator._make_material()`, per-region tiling/tints, world-space UVs with wobble, mud/asphalt ribbons, ruts, worn centre stripe, wet banks fixed (`wet = smoothstep(-wet_bank_width, 0.0, v_stream.x)`); `tex_amount = 0` falls back to flat colours. Tints: grass (0.42,0.70,0.46), dirt (0.72,0.64,0.52), rock (0.72,0.74,0.80), mud (0.56,0.51,0.43), wet (0.54,0.58,0.62), asphalt (0.48,0.53,0.66); mud ruts darkened 0.26.
+- **Forest props** (`scripts/world/forest_props.gd`, `ForestProps` node in `world.tscn`): MultiMeshInstance3D per terrain chunk for pines/rocks/bushes/grass; deterministic per-chunk scatter from `TerrainGenerator`'s cached prop grid (`_store_prop_grid` / `get_chunk_prop_grid`, sampled on the mesh triangle diagonal so heights/distances match the rendered mesh and shader); clearance from roads, mud trails, streams, steep slopes, water and spawn pad; 22 m roadside corridor weighting; custom `StandardMaterial3D`s (albedo + alpha-scissor cutout, modest backlight for foliage). ~6000–7000 instances over 25 chunks (~1240 pines, ~450 bushes, ~80 rocks, ~5300 grass). Tuned: `tree_cell 7.2`, `road_corridor_outer 22`, `pine_view_range 120`; bushes recoloured to muted green (avg 0.256,0.386,0.209).
+- **Golden-hour lighting:** `start_time 0.70`, sun 15.2° up, colour (1.0, 0.7225, 0.5015), energy 1.32 (max 1.46), ambient (0.805,0.773,0.852) energy 0.86; sky/dusk palettes warmed (sun glow day (1.0,0.82,0.58), dusk (1.0,0.44,0.18)); sky shader `sky_curve 0.58`, softer/wider sun halo; world.tscn Sun shadow opacity 0.62, contrast 1.08, saturation 1.10.
+- **README:** removed stale duplicated terrain block, updated day-night values, added look-pass section. `LICENSES.md` added.
+
+### Verified (headless, Godot 4.7.2 / Jolt)
+- Full suite green: test_terrain 34, test_terrain_generator 66, test_streams 33, test_surfaces 16, test_bike 40, test_bike_rig 66, test_gears 42, test_raycast_bike 63, test_interact 138, test_touch_controls 80, test_survival_inventory 86, test_day_night 123, test_forest_props 39. `godot --headless --path . --import` clean.
+- `tools/recolour_foliage.py` output matches the committed textures byte-for-byte (all 5).
+- Xvfb GL Compatibility renders (look checks): `final_hud.png` (with HUD), `g5_spawn.png`, `g5_aerial.png`, `g5_sun.png`, `g4_bush.png`, `g4_pine.png` in `/tmp/`.
+
+### Known visual gaps
+- Read is brighter/cooler than a true golden-hour reference: warm sun + cooler ambient; bushes still look blocky up close (low-poly mesh, muted colour helps); asphalt/mud readable but stylised.
+- GL Compatibility preview can't render `FogVolume` / depth fog (`env.fog_enabled` is false by test); on-device Mobile renderer adds height fog + volumetric haze.
+
+### Still unverified
+- On-device Poco M6 5G: FPS with ~6–7k instance MultiMeshes + 13 shadow range 48 m; ground-fog look in Mobile renderer; feel of golden-hour sky at 0.70 start.
+
+### Exact next step
+User review of `final_hud.png` / `g5_*.png`; if the look is accepted, commit + push branch `look-cc0` (or merge to `main`). If more golden-hour warmth is wanted, tweak `day_night_cycle.gd` sun/ambient + `world.tscn` grading (both covered by `test_day_night.gd` constraints listed in test). Phase B/C and Android export still on hold.
+
+---
+
+## 2026-12-29 — Follow-up on `look-cc0`: sparse hillside pines + quality-neutral prop culling
+
+### Done
+- **More sparse trees:** `_scatter_trees` tree probability is now `0.66 + 0.14 * grove + 0.06 * meadow` (was `0.08 + 0.58 * grove`), so open hills get a steady scrim of lone pines and loose pairs while road corridors and dense groves stay as before. Fixed-seed counts: pines 1231 → 1743 (open-hill pines 337 → 609, corridor still 65 %), grass 5471 → 6318 (extra trunk tufts), bushes/rocks unchanged; ~8560 instances over 25 chunks.
+- **Culling (no visual downgrade):**
+  - `ForestProps.prop_cell_size = 32.0`: each chunk's props are bucketed into 3 × 3 cells (`PropChunk_x_y/Cell_i_j/<same MultiMesh names>`), transforms rebased to the cell origin. Frustum culling, `visibility_range_end` per prop type and the shadow pass now act per cell instead of per 96 m chunk (225 cells, ~1440 MultiMeshes; visible work drops sharply, e.g. grass drawn within range instead of whole chunks).
+  - Distance-based shadow casting: `_update_shadow_casting()` toggles `cast_shadow` per cell (pines/rocks) from horizontal cell-to-camera distance using the sibling `Sun.directional_shadow_max_distance` (on < range, off > range + 10 m hysteresis; debounced to when the camera moves 3 m). Nothing visible changes since shadows don't render past the Sun's shadow distance. `_add_multimesh` now returns the node; `_shadow_entries` maintained on build/rebuild/unload.
+  - All meshes, materials, textures, view ranges and shadow quality settings are unchanged. Old per-chunk MultiMeshes are replaced by cells; no LOD or decimation used.
+- **Tests:** `test_forest_props.gd` now pins `terrain_seed = 2718281`, checks the cell hierarchy/alignment/counts, per-cell shadow toggle (near ON / far OFF) and adds an open-hill sparse-pine check; 42/42 passing. `README.md` look-pass section updated.
+
+### Verified
+- `test_forest_props.gd`: ALL 42 CHECKS PASSED (pines 1743, open-hill pines 609, 225 cells, 12.5 ms rebuild).
+- Xvfb GL Compatibility renders: `s1_spawn.png`, `s1_aerial.png` (random seed) and `s2_spawn.png` (fixed seed 2718281, perf print) in `/tmp/` — sparse pines now cover the open hills, road corridor look intact, no displaced props from cell rebasing.
+- `shot.gd` prints `RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME` / primitives; fixed-seed spawn view: 278 draws / 269,722 prims with 8561 instances. (LLVMPipe numbers, not device FPS.)
+
+### Still unverified
+- On-device Poco M6 5G FPS after culling; per-cell MultiMesh draw calls are higher in count (278 at spawn in preview) while GPU vertex work is lower.
+
+### Exact next step
+If the phone is still GPU-bound in the tree pass, next quality-neutral steps: lower `pine_view_range` incrementally (100 → 90 m) or drop `Grass_Small` trunk tufts beyond 30 m; otherwise tune `start_time` / warmth. Commit + push `look-cc0` done.

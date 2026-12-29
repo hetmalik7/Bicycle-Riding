@@ -47,8 +47,8 @@ func _test_scene_setup() -> Node:
 	# 10-minute day -> night -> day loop.
 	_check(is_equal_approx(cycle.cycle_duration, 600.0),
 		"cycle loops in 10 minutes (%.1f s)" % cycle.cycle_duration)
-	_check(cycle.start_time > 0.6 and cycle.start_time < 0.7,
-		"world starts in the late afternoon (time %.3f)" % cycle.start_time)
+	_check(cycle.start_time > 0.69 and cycle.start_time < 0.72,
+		"world starts in the golden hour (time %.3f)" % cycle.start_time)
 	_check(absf(cycle.time_of_day - cycle.start_time) < 0.02,
 		"cycle starts at start_time (time %.3f)" % cycle.time_of_day)
 
@@ -104,8 +104,8 @@ func _test_scene_setup() -> Node:
 		_check(fog.shape == RenderingServer.FOG_VOLUME_SHAPE_BOX, "GroundFog is a box volume")
 
 	# The sun starts above the horizon, warm, and the moon is off.
-	_check(cycle.sun_altitude_deg() > 20.0 and cycle.sun_altitude_deg() < 45.0,
-		"late-afternoon sun sits at a warm low angle (%.1f deg)" % cycle.sun_altitude_deg())
+	_check(cycle.sun_altitude_deg() > 5.0 and cycle.sun_altitude_deg() < 20.0,
+		"golden-hour sun sits at a warm low angle (%.1f deg)" % cycle.sun_altitude_deg())
 	_check(sun.light_energy > 1.0 and sun.visible, "afternoon sun lights the scene (energy %.2f)" % sun.light_energy)
 	_check(cycle.moon_energy < 0.001 and not moon.visible, "moon is off in the afternoon")
 	_check(cycle.star_intensity < 0.001, "no stars in the afternoon")
