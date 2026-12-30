@@ -1,4 +1,4 @@
-[gd_scene load_steps=29 format=3]
+[gd_scene load_steps=32 format=3]
 
 [ext_resource type="Script" path="res://scripts/ui/touch_controls.gd" id="1_ctrl"]
 [ext_resource type="Theme" path="res://assets/ui/alto_theme.tres" id="2_theme"]
@@ -21,6 +21,8 @@
 [ext_resource type="Texture2D" path="res://assets/ui/touch_shift_up_pressed.png" id="19_su_p"]
 [ext_resource type="Texture2D" path="res://assets/ui/touch_shift_down_normal.png" id="20_sd_n"]
 [ext_resource type="Texture2D" path="res://assets/ui/touch_shift_down_pressed.png" id="21_sd_p"]
+[ext_resource type="Texture2D" path="res://assets/ui/touch_camera_normal.png" id="22_cam_n"]
+[ext_resource type="Texture2D" path="res://assets/ui/touch_camera_pressed.png" id="23_cam_p"]
 
 [sub_resource type="CircleShape2D" id="CircleShape2D_steer"]
 radius = 142.0
@@ -42,6 +44,9 @@ radius = 208.0
 
 [sub_resource type="CircleShape2D" id="CircleShape2D_shift"]
 radius = 100.0
+
+[sub_resource type="CircleShape2D" id="CircleShape2D_camera"]
+radius = 92.0
 
 [node name="TouchControls" type="Control"]
 layout_mode = 3
@@ -81,7 +86,7 @@ shape_centered = true
 passby_press = false
 action = &"steer_right"
 
-[node name="Brake" type="TouchScreenButton" parent="."]
+[node name="FrontBrake" type="TouchScreenButton" parent="."]
 position = Vector2(1026.84, 440.48)
 scale = Vector2(0.5, 0.5)
 texture_normal = ExtResource("7_br_n")
@@ -89,7 +94,17 @@ texture_pressed = ExtResource("8_br_p")
 shape = SubResource("CircleShape2D_brake")
 shape_centered = true
 passby_press = false
-action = &"brake"
+action = &"brake_front"
+
+[node name="RearBrake" type="TouchScreenButton" parent="."]
+position = Vector2(956.84, 440.48)
+scale = Vector2(0.5, 0.5)
+texture_normal = ExtResource("7_br_n")
+texture_pressed = ExtResource("8_br_p")
+shape = SubResource("CircleShape2D_brake")
+shape_centered = true
+passby_press = false
+action = &"brake_rear"
 
 [node name="Pedal" type="TouchScreenButton" parent="."]
 position = Vector2(1209.92, 395.24)
@@ -110,6 +125,16 @@ shape = SubResource("CircleShape2D_reset")
 shape_centered = true
 passby_press = false
 action = &"reset"
+
+[node name="Camera" type="TouchScreenButton" parent="."]
+position = Vector2(1187.0, 24.16)
+scale = Vector2(0.5, 0.5)
+texture_normal = ExtResource("22_cam_n")
+texture_pressed = ExtResource("23_cam_p")
+shape = SubResource("CircleShape2D_camera")
+shape_centered = true
+passby_press = false
+action = &"toggle_camera"
 
 [node name="Interact" type="TouchScreenButton" parent="."]
 position = Vector2(1041.8, 454.48)
@@ -150,6 +175,28 @@ shape = SubResource("CircleShape2D_shift")
 shape_centered = true
 passby_press = false
 action = &"shift_down"
+
+[node name="FrontBrakeLabel" type="Label" parent="."]
+offset_left = 980.0
+offset_top = 500.0
+offset_right = 1120.0
+offset_bottom = 524.0
+mouse_filter = 2
+theme_override_font_sizes/font_size = 18
+text = "FRONT"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="RearBrakeLabel" type="Label" parent="."]
+offset_left = 840.0
+offset_top = 500.0
+offset_right = 980.0
+offset_bottom = 524.0
+mouse_filter = 2
+theme_override_font_sizes/font_size = 18
+text = "REAR"
+horizontal_alignment = 1
+vertical_alignment = 1
 
 [node name="ActionHint" type="Label" parent="."]
 visible = false

@@ -1,4 +1,4 @@
-[gd_scene load_steps=9 format=3]
+[gd_scene load_steps=12 format=3]
 
 [ext_resource type="Script" path="res://scripts/ui/hud.gd" id="1_hud"]
 [ext_resource type="Theme" path="res://assets/ui/alto_theme.tres" id="2_theme"]
@@ -8,6 +8,9 @@
 [ext_resource type="Texture2D" path="res://assets/ui/touch_bag_normal.png" id="6_bag_n"]
 [ext_resource type="Texture2D" path="res://assets/ui/touch_bag_pressed.png" id="7_bag_p"]
 [ext_resource type="PackedScene" path="res://scenes/ui/gear_indicator.tscn" id="8_gear"]
+[ext_resource type="PackedScene" path="res://scenes/ui/bike_picker.tscn" id="9_picker"]
+[ext_resource type="PackedScene" path="res://scenes/ui/toast.tscn" id="10_toast"]
+[ext_resource type="PackedScene" path="res://scenes/ui/crosshair.tscn" id="11_crosshair"]
 
 [node name="Hud" type="Control"]
 layout_mode = 3
@@ -45,6 +48,15 @@ texture_pressed = ExtResource("7_bag_p")
 layout_mode = 1
 
 [node name="GearIndicator" parent="." instance=ExtResource("8_gear")]
+layout_mode = 1
+
+[node name="Crosshair" parent="." instance=ExtResource("11_crosshair")]
+layout_mode = 1
+
+[node name="Toast" parent="." instance=ExtResource("10_toast")]
+layout_mode = 1
+
+[node name="BikePicker" parent="." instance=ExtResource("9_picker")]
 layout_mode = 1
 
 [connection signal="pressed" from="BagButton" to="." method="_on_bag_pressed"]

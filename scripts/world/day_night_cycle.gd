@@ -1,6 +1,7 @@
 class_name DayNightCycle
 extends Node
-## Automatic slow day-to-night-to-day cycle (10-minute loop by default).
+## Automatic slow day-to-night-to-day cycle (8-minute loop by default:
+## 5 minutes of daylight, 3 minutes of night).
 ##
 ## Drives the warm Sun and soft cool Moon (two DirectionalLight3Ds), the
 ## procedural sky shader (day/night gradient, warm sun, soft moon, stars and
@@ -9,8 +10,10 @@ extends Node
 ## that follows the active camera to hug the ground with low fog.
 
 @export_group("Cycle")
-## Seconds for one full day -> night -> day loop.
-@export var cycle_duration: float = 600.0
+## Seconds of daylight per loop (sunrise 0.25 -> noon -> sunset 0.75).
+@export var day_duration: float = 300.0
+## Seconds of night per loop (sunset 0.75 -> midnight -> sunrise 0.25).
+@export var night_duration: float = 180.0
 ## Time of day at start: 0 = midnight, 0.25 = sunrise, 0.5 = noon, 0.75 = sunset.
 @export_range(0.0, 1.0, 0.001) var start_time: float = 0.70
 ## Advance the cycle automatically in _process.
@@ -70,6 +73,11 @@ extends Node
 @export var ground_fog_twilight_density: float = 0.022
 @export var ground_fog_night_density: float = 0.030
 
+## Total loop length in seconds (day + night).
+var cycle_duration: float:
+	get:
+		return day_duration + night_duration
+
 ## Normalised time of day in [0, 1): 0 = midnight, 0.25 = sunrise, 0.5 = noon,
 ## 0.75 = sunset.
 var time_of_day: float = 0.0
@@ -103,6 +111,7 @@ var _fog_mat: FogMaterial
 
 
 func _ready() -> void:
+	add_to_group("day_night_cycle")
 	_sun = get_node(sun_path) as DirectionalLight3D
 	_moon = get_node(moon_path) as DirectionalLight3D
 	var world_env := get_node(world_environment_path) as WorldEnvironment
@@ -127,10 +136,31 @@ func _process(delta: float) -> void:
 
 
 ## Advances the cycle by `seconds` of game time and applies the new state.
+## The time-of-day phase (sunrise 0.25, noon 0.5, sunset 0.75) is traversed at
+## a different rate by day and by night so the day lasts `day_duration` and the
+## night lasts `night_duration`.
 func advance(seconds: float) -> void:
-	if cycle_duration <= 0.0:
+	if seconds <= 0.0 or day_duration <= 0.0 or night_duration <= 0.0:
 		return
-	time_of_day = fposmod(time_of_day + seconds / cycle_duration, 1.0)
+	var remaining := seconds
+	# The day occupies phase 0.25..0.75 and the night 0.75..1.25 (wrapped), so
+	# each step is linear up to the next sunrise/sunset boundary.
+	var day_rate := 0.5 / day_duration
+	var night_rate := 0.5 / night_duration
+	var guard := 0
+	while remaining > 0.0 and guard < 64:
+		guard += 1
+		var t := time_of_day
+		var is_day := t >= 0.25 and t < 0.75
+		var rate := day_rate if is_day else night_rate
+		var boundary := 0.75 if is_day else (1.25 if t >= 0.75 else 0.25)
+		var need := (boundary - t) / rate
+		if remaining < need:
+			time_of_day = fposmod(t + remaining * rate, 1.0)
+			remaining = 0.0
+		else:
+			time_of_day = fposmod(boundary, 1.0)
+			remaining -= need
 	_apply()
 
 
@@ -138,6 +168,16 @@ func advance(seconds: float) -> void:
 func set_time_of_day(t: float) -> void:
 	time_of_day = fposmod(t, 1.0)
 	_apply()
+
+
+## True once the night phase has properly set in (dusk has faded).
+func is_night() -> bool:
+	return night > 0.5
+
+
+## Jumps straight to sunrise (used by "Rest until Sunrise" in a shelter).
+func skip_to_sunrise() -> void:
+	set_time_of_day(0.25)
 
 
 ## Current sun elevation above the horizon in degrees (negative at night).

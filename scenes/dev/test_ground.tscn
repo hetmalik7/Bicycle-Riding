@@ -1,4 +1,4 @@
-[gd_scene load_steps=10 format=3]
+[gd_scene load_steps=15 format=3]
 
 [ext_resource type="PackedScene" path="res://scenes/bike/bike.tscn" id="1_bike"]
 [ext_resource type="PackedScene" path="res://scenes/ui/touch_controls.tscn" id="2_touch"]
@@ -29,6 +29,28 @@ roughness = 0.8
 [sub_resource type="BoxMesh" id="BoxMesh_marker"]
 material = SubResource("Material_marker")
 size = Vector3(8, 0.04, 0.4)
+
+[sub_resource type="StandardMaterial3D" id="Material_obstacle"]
+albedo_color = Color(0.58, 0.42, 0.28, 1)
+roughness = 1.0
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_ramp"]
+size = Vector3(4, 0.25, 8)
+
+[sub_resource type="BoxMesh" id="BoxMesh_ramp"]
+material = SubResource("Material_obstacle")
+size = Vector3(4, 0.25, 8)
+
+[sub_resource type="CylinderShape3D" id="CylinderShape3D_bump"]
+height = 3.0
+radius = 0.28
+
+[sub_resource type="CylinderMesh" id="CylinderMesh_bump"]
+material = SubResource("Material_obstacle")
+top_radius = 0.28
+bottom_radius = 0.28
+height = 3.0
+radial_segments = 12
 
 [node name="TestGround" type="Node3D"]
 
@@ -84,6 +106,68 @@ mesh = SubResource("BoxMesh_marker")
 [node name="Marker8" type="MeshInstance3D" parent="Markers"]
 position = Vector3(0, 0.02, -80)
 mesh = SubResource("BoxMesh_marker")
+
+[node name="Obstacles" type="Node3D" parent="."]
+
+[node name="Ramp" type="StaticBody3D" parent="Obstacles"]
+position = Vector3(8, 0.5, -18)
+rotation_degrees = Vector3(9, 0, 0)
+collision_layer = 1
+collision_mask = 0
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="Obstacles/Ramp"]
+shape = SubResource("BoxShape3D_ramp")
+
+[node name="MeshInstance3D" type="MeshInstance3D" parent="Obstacles/Ramp"]
+mesh = SubResource("BoxMesh_ramp")
+
+[node name="Bump1" type="StaticBody3D" parent="Obstacles"]
+position = Vector3(8, 0.08, -28)
+rotation_degrees = Vector3(0, 0, 90)
+collision_layer = 1
+collision_mask = 0
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="Obstacles/Bump1"]
+shape = SubResource("CylinderShape3D_bump")
+
+[node name="MeshInstance3D" type="MeshInstance3D" parent="Obstacles/Bump1"]
+mesh = SubResource("CylinderMesh_bump")
+
+[node name="Bump2" type="StaticBody3D" parent="Obstacles"]
+position = Vector3(8, 0.08, -31.5)
+rotation_degrees = Vector3(0, 0, 90)
+collision_layer = 1
+collision_mask = 0
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="Obstacles/Bump2"]
+shape = SubResource("CylinderShape3D_bump")
+
+[node name="MeshInstance3D" type="MeshInstance3D" parent="Obstacles/Bump2"]
+mesh = SubResource("CylinderMesh_bump")
+
+[node name="Bump3" type="StaticBody3D" parent="Obstacles"]
+position = Vector3(8, 0.08, -35)
+rotation_degrees = Vector3(0, 0, 90)
+collision_layer = 1
+collision_mask = 0
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="Obstacles/Bump3"]
+shape = SubResource("CylinderShape3D_bump")
+
+[node name="MeshInstance3D" type="MeshInstance3D" parent="Obstacles/Bump3"]
+mesh = SubResource("CylinderMesh_bump")
+
+[node name="Bump4" type="StaticBody3D" parent="Obstacles"]
+position = Vector3(8, 0.08, -38.5)
+rotation_degrees = Vector3(0, 0, 90)
+collision_layer = 1
+collision_mask = 0
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="Obstacles/Bump4"]
+shape = SubResource("CylinderShape3D_bump")
+
+[node name="MeshInstance3D" type="MeshInstance3D" parent="Obstacles/Bump4"]
+mesh = SubResource("CylinderMesh_bump")
 
 [node name="Bike" parent="." instance=ExtResource("1_bike")]
 position = Vector3(0, 0.02, 0)

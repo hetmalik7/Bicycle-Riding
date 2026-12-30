@@ -20,6 +20,8 @@ const BUSH_NAMES: Array[String] = ["Bush", "Bush_Large", "Bush_Small"]
 const BUSH_WEIGHTS: Array[int] = [0, 0, 1, 1, 2, 2]
 
 @export var terrain_path: NodePath = ^"../TerrainGenerator"
+## Optional WorldPOIs node; props keep clear of garages, shacks and berry bushes.
+@export var pois_path: NodePath = ^"../WorldPOIs"
 @export var enabled: bool = true
 ## Max chunks built per frame so streaming props never cause a hitch.
 @export var builds_per_frame: int = 1
@@ -55,12 +57,19 @@ const BUSH_WEIGHTS: Array[int] = [0, 0, 1, 1, 2, 2]
 @export var prop_cell_size: float = 32.0
 
 var _terrain: TerrainGenerator
+var _pois: WorldPOIs = null
 var _grove: FastNoiseLite
 var _meadow: FastNoiseLite
 var _pine_meshes: Array[Mesh] = []
 var _rock_meshes: Array[Mesh] = []
 var _bush_meshes: Array[Mesh] = []
 var _grass_mesh: Mesh
+## Horizontal bounding radius (metres at scale 1) of each prop mesh, so POI
+## clearance accounts for the actual prop size + scale instead of a guess.
+var _pine_radii: Array[float] = []
+var _rock_radii: Array[float] = []
+var _bush_radii: Array[float] = []
+var _grass_radius: float = 0.0
 ## chunk key -> Node3D holding the MultiMeshInstance3D children for that chunk.
 var _chunks: Dictionary = {}
 ## chunk key -> MultiMesh instance count, so stats stay exact after unloads.
@@ -81,6 +90,7 @@ func _ready() -> void:
 	if _terrain == null:
 		_terrain = get_tree().get_first_node_in_group("terrain_generator") as TerrainGenerator
 	assert(_terrain != null, "ForestProps: no TerrainGenerator found at %s." % terrain_path)
+	_pois = get_node_or_null(pois_path) as WorldPOIs
 	_sun = get_node_or_null("../Sun") as DirectionalLight3D
 	add_to_group("forest_props")
 	_init_noise()
@@ -207,6 +217,11 @@ func make_rng(key: Vector2i, salt: int) -> RandomNumberGenerator:
 	return rng
 
 
+## True when a prop at world (wx, wz) would sit inside / hug a POI footprint.
+func _poi_blocked(wx: float, wz: float, margin: float) -> bool:
+	return _pois != null and not _pois.is_clear(wx, wz, margin)
+
+
 func _init_noise() -> void:
 	_grove = FastNoiseLite.new()
 	_grove.seed = _terrain.active_seed + 7717
@@ -306,22 +321,39 @@ func _load_meshes() -> void:
 		var m := _extract_mesh(PROP_DIR + tree_name + ".fbx", pine_mats)
 		assert(m != null, "ForestProps: missing mesh %s." % tree_name)
 		_pine_meshes.append(m)
+		_pine_radii.append(_mesh_horizontal_radius(m))
 
 	var rock_mats := {"Rock": rock_mat}
 	for rock_name in ROCK_NAMES:
 		var m := _extract_mesh(PROP_DIR + rock_name + ".fbx", rock_mats)
 		assert(m != null, "ForestProps: missing mesh %s." % rock_name)
 		_rock_meshes.append(m)
+		_rock_radii.append(_mesh_horizontal_radius(m))
 
 	var bush_mats := {"Bush_Leaves": bush_mat}
 	for bush_name in BUSH_NAMES:
 		var m := _extract_mesh(PROP_DIR + bush_name + ".fbx", bush_mats)
 		assert(m != null, "ForestProps: missing mesh %s." % bush_name)
 		_bush_meshes.append(m)
+		_bush_radii.append(_mesh_horizontal_radius(m))
 
 	var grass_mats := {"Grass": grass_mat}
 	_grass_mesh = _extract_mesh(PROP_DIR + "Grass_Small.fbx", grass_mats)
 	assert(_grass_mesh != null, "ForestProps: missing Grass_Small mesh.")
+	_grass_radius = _mesh_horizontal_radius(_grass_mesh)
+	if _grass_radius <= 0.0:
+		_grass_radius = 0.25
+
+
+## Largest horizontal (XZ) vertex distance from a mesh's origin, in metres.
+func _mesh_horizontal_radius(mesh: Mesh) -> float:
+	var r2 := 0.0
+	for s in mesh.get_surface_count():
+		var arrays := mesh.surface_get_arrays(s)
+		var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+		for v in verts:
+			r2 = maxf(r2, v.x * v.x + v.z * v.z)
+	return sqrt(r2)
 
 
 func _make_std_material(tex_path: String, roughness: float, vertex_tint: bool) -> StandardMaterial3D:
@@ -492,9 +524,16 @@ func _scatter_trees(key: Vector2i, grid: Dictionary, origin: Vector3, pines: Arr
 				continue
 			var roll := rng.randf()
 			var variant: int = PINE_WEIGHTS[rng.randi_range(0, PINE_WEIGHTS.size() - 1)]
+			var scale := rng.randf_range(0.80, 1.30)
+			if variant == 2:
+				scale = rng.randf_range(1.0, 1.60)
+			var yaw := rng.randf_range(0.0, TAU)
+			var stretch := rng.randf_range(0.92, 1.14)
 			var wx := origin.x + lx
 			var wz := origin.z + lz
 			if wx * wx + wz * wz < spawn_clearance * spawn_clearance:
+				continue
+			if _poi_blocked(wx, wz, _pine_radii[variant] * scale + 0.35):
 				continue
 			var grove := grove_at(wx, wz)
 			# Dense groves plus a steady scrim of lone pines and loose pairs
@@ -515,11 +554,6 @@ func _scatter_trees(key: Vector2i, grid: Dictionary, origin: Vector3, pines: Arr
 			# Trees stop below the bare high ridges (snow line starts at 9 m).
 			if s[0] > 8.0 or s[1] < 0.88:
 				continue
-			var scale := rng.randf_range(0.80, 1.30)
-			if variant == 2:
-				scale = rng.randf_range(1.0, 1.60)
-			var yaw := rng.randf_range(0.0, TAU)
-			var stretch := rng.randf_range(0.92, 1.14)
 			var basis := Basis(Vector3.UP, yaw).scaled(Vector3(scale, scale * stretch, scale))
 			var pos := Vector3(lx, s[0] - 0.10, lz)
 			pines[variant].append(Transform3D(basis, pos))
@@ -540,6 +574,8 @@ func _scatter_trees(key: Vector2i, grid: Dictionary, origin: Vector3, pines: Arr
 					var twz := origin.z + tlz
 					var grass_keep_out := spawn_clearance - 3.0
 					if twx * twx + twz * twz < grass_keep_out * grass_keep_out:
+						continue
+					if _poi_blocked(twx, twz, _grass_radius * gs + 0.2):
 						continue
 					_sample_grid(grid, tlx, tlz, s)
 					if s[5] > 0.0 or s[2] < 4.4 or s[3] < 1.9 or s[4] < 5.2 or s[1] < 0.855:
@@ -564,10 +600,13 @@ func _scatter_rocks(key: Vector2i, grid: Dictionary, origin: Vector3, rocks: Arr
 			var variant := rng.randi_range(0, ROCK_NAMES.size() - 1)
 			var big := rng.randf() < 0.12
 			var jitter := rng.randf_range(0.55, 1.35)
+			var scale: float = rng.randf_range(1.7, 2.3) if big else jitter
 			var wx := origin.x + lx
 			var wz := origin.z + lz
 			var keep_out := spawn_clearance - 2.5
 			if wx * wx + wz * wz < keep_out * keep_out:
+				continue
+			if _poi_blocked(wx, wz, _rock_radii[variant] * scale + 0.3):
 				continue
 			if roll > 0.42:
 				continue
@@ -584,7 +623,6 @@ func _scatter_rocks(key: Vector2i, grid: Dictionary, origin: Vector3, rocks: Arr
 				p += 0.22
 			if roll > p:
 				continue
-			var scale: float = rng.randf_range(1.7, 2.3) if big else jitter
 			var yaw := rng.randf_range(0.0, TAU)
 			var basis := Basis(Vector3.UP, yaw).scaled(Vector3(scale, scale * rng.randf_range(0.85, 1.15), scale))
 			rocks[variant].append(Transform3D(basis, Vector3(lx, s[0] - 0.16 * scale, lz)))
@@ -613,6 +651,8 @@ func _scatter_bushes(key: Vector2i, grid: Dictionary, origin: Vector3, bushes: A
 			var wz := origin.z + lz
 			var keep_out := spawn_clearance - 1.5
 			if wx * wx + wz * wz < keep_out * keep_out:
+				continue
+			if _poi_blocked(wx, wz, _bush_radii[variant] * jitter_a + 0.25):
 				continue
 			var grove := grove_at(wx, wz)
 			var p := 0.025 + 0.13 * grove + 0.05 * smoothstep(0.25, 0.70, _meadow.get_noise_2d(wx, wz))
@@ -656,6 +696,8 @@ func _scatter_roadside_grass(key: Vector2i, grid: Dictionary, origin: Vector3, g
 			var keep_out := spawn_clearance - 3.0
 			if wx * wx + wz * wz < keep_out * keep_out:
 				continue
+			if _poi_blocked(wx, wz, _grass_radius * 2.0 + 0.2):
+				continue
 			_sample_grid(grid, lx, lz, s)
 			var rd := s[2]
 			if rd < 4.6 or rd > 11.5:
@@ -675,6 +717,8 @@ func _scatter_roadside_grass(key: Vector2i, grid: Dictionary, origin: Vector3, g
 				var twx := origin.x + tlx
 				var twz := origin.z + tlz
 				if twx * twx + twz * twz < keep_out * keep_out:
+					continue
+				if _poi_blocked(twx, twz, _grass_radius * gs + 0.2):
 					continue
 				_sample_grid(grid, tlx, tlz, s)
 				if s[2] < 4.4 or s[3] < 1.9 or s[4] < 5.2 or s[5] > 0.0 or s[1] < 0.855:

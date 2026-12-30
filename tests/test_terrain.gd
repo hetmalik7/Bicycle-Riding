@@ -102,9 +102,10 @@ func _test_spawn_on_pad(world: Node) -> void:
 	var hi := -INF
 	var range_ok := true
 	var normals_ok := true
-	for i in 200:
-		var x := -62.0 + fmod(float(i) * 12.37, 124.0)
-		var z := -62.0 + fmod(float(i) * 37.19, 124.0)
+	# Broader, smoother hills need a wider sample window to capture full relief.
+	for i in 400:
+		var x := -120.0 + fmod(float(i) * 12.37, 240.0)
+		var z := -120.0 + fmod(float(i) * 37.19, 240.0)
 		var h := terrain.height_at(x, z)
 		lo = minf(lo, h)
 		hi = maxf(hi, h)

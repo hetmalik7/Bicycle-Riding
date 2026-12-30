@@ -31,7 +31,7 @@ uniform vec3 grass_tint : source_color = vec3(0.42, 0.70, 0.46);
 uniform vec3 dirt_tint : source_color = vec3(0.72, 0.64, 0.52);
 uniform vec3 rock_tint : source_color = vec3(0.72, 0.74, 0.80);
 uniform vec3 mud_tint : source_color = vec3(0.56, 0.51, 0.43);
-uniform vec3 wet_tint : source_color = vec3(0.54, 0.58, 0.62);
+uniform vec3 wet_tint : source_color = vec3(0.46, 0.43, 0.36);
 uniform vec3 asphalt_tint : source_color = vec3(0.48, 0.53, 0.66);
 
 uniform vec3 grass_color : source_color = vec3(0.20, 0.29, 0.12);
@@ -53,9 +53,9 @@ uniform float trail_half_width = 1.7;
 // Street road half width in metres; 0 disables the asphalt ribbon.
 uniform float road_half_width = 3.0;
 
-uniform vec3 wet_color : source_color = vec3(0.30, 0.33, 0.34);
-uniform float wet_bank_width = 0.85;
-uniform float wet_roughness = 0.32;
+uniform vec3 wet_color : source_color = vec3(0.16, 0.14, 0.10);
+uniform float wet_bank_width = 0.05;
+uniform float wet_roughness = 0.26;
 
 varying vec3 v_world_pos;
 varying vec3 v_world_normal;
@@ -197,8 +197,8 @@ void fragment() {
 		vec3 w_tex = texture(wet_tex, wp / wet_tile + wob).rgb * wet_tint;
 		vec3 wet_base = mix(wet_color, w_tex, tex_amount);
 		vec3 wet_col = wet_base * (0.78 + 0.30 * grain);
-		col = mix(col, mix(wet_col, wet_base * 0.82 + vec3(0.03, 0.05, 0.04), under), wet * 0.86);
-		col *= 1.0 - 0.16 * under;
+		col = mix(col, mix(wet_col, wet_base * 0.72 + vec3(0.02, 0.055, 0.05), under), wet * 0.90);
+		col *= 1.0 - 0.24 * under;
 	}
 	ALBEDO = col;
 	float rough = mix(mix(0.94, 0.86, rock_t), 0.90, trail_t);

@@ -19,6 +19,7 @@ var _controls: TouchControls
 var _panel: InventoryPanel
 var _bars: SurvivalBars
 var _compass: Compass
+var _crosshair: Crosshair
 var _wet := Vector3.ZERO
 var _stream_dir := Vector3(0.0, 0.0, -1.0)
 var _checks: int = 0
@@ -32,6 +33,10 @@ func _initialize() -> void:
 func _run() -> void:
 	root.size = Vector2i(1440, 648)
 	_world = (load(SCENE_PATH) as PackedScene).instantiate()
+	# Fixed seed: the tests below search for dry land / water around spawn, so a
+	# random world seed occasionally puts the river on a slope too steep to
+	# pedal up in water. Pinning the seed makes those searches reproducible.
+	(_world.get_node("TerrainGenerator") as TerrainGenerator).terrain_seed = 424242
 	root.add_child(_world)
 	await _frames(3)
 	_terrain = _world.get_node("TerrainGenerator") as TerrainGenerator
@@ -42,8 +47,10 @@ func _run() -> void:
 	_panel = _hud.get_node("InventoryPanel") as InventoryPanel
 	_bars = _hud.get_node("SurvivalBars") as SurvivalBars
 	_compass = _hud.get_node("Compass") as Compass
+	_crosshair = _hud.get_node("Crosshair") as Crosshair
 	await _wait(0.4)
 
+	await _test_bike_picker()
 	_test_hud_nodes()
 	await _test_hud_live()
 	_test_compass()
@@ -58,6 +65,62 @@ func _run() -> void:
 	_world.queue_free()
 	await _frames(3)
 	_finished()
+
+
+func _test_bike_picker() -> void:
+	var picker := _hud.get_node_or_null("BikePicker") as BikePicker
+	_check(picker != null and picker is Control, "Hud instances the node-based BikePicker overlay")
+	if picker == null:
+		return
+	_check(picker.visible and _hud.is_bike_picker_open() and _hud.is_modal_open(),
+		"opening bike picker is shown and modal at launch")
+	_check(picker.theme != null and picker.theme.resource_path == "res://assets/ui/alto_theme.tres",
+		"BikePicker uses the shared Alto theme")
+	var mtb_card := picker.get_node("Center/Panel/VBox/Cards/CardMtb")
+	var gravel_card := picker.get_node("Center/Panel/VBox/Cards/CardGravel")
+	_check((mtb_card.get_node("VBox/Name") as Label).text == BikeVariants.name_of(BikeVariants.MTB)
+		and (gravel_card.get_node("VBox/Name") as Label).text == BikeVariants.name_of(BikeVariants.GRAVEL),
+		"picker cards show both bike names")
+	var bars_ok := true
+	for card in [mtb_card, gravel_card]:
+		for row in ["SpeedRow", "AccelRow", "SuspensionRow"]:
+			var bar := card.get_node_or_null("VBox/Stats/%s/Bar" % row) as TextureProgressBar
+			if bar == null or bar.texture_under == null or bar.texture_progress == null:
+				bars_ok = false
+	_check(bars_ok, "each bike card has three texture progress stat bars")
+	var mtb_stats := BikeVariants.stats_of(BikeVariants.MTB)
+	var speed_bar := mtb_card.get_node("VBox/Stats/SpeedRow/Bar") as TextureProgressBar
+	_check(is_equal_approx(speed_bar.value, float(mtb_stats["speed"])),
+		"MTB speed bar matches the variant stats")
+	await _frames(2)
+	_check(not _controls.get_node("Joystick").visible and not _controls.get_node("Interact").visible,
+		"touch controls hide while the opening picker is modal")
+	_check(not _crosshair.visible, "the crosshair hides while the opening picker is modal")
+	_hud.open_inventory()
+	_check(not _panel.visible, "bag stays closed while the picker is open")
+	(gravel_card.get_node("VBox/Select") as Button).pressed.emit()
+	await _frames(1)
+	_check(picker.selected_variant == BikeVariants.GRAVEL
+		and (gravel_card.get_node("VBox/Select") as Button).disabled
+		and not (mtb_card.get_node("VBox/Select") as Button).disabled,
+		"tapping a card's Select button highlights that bike")
+	(picker.get_node("Center/Panel/VBox/Confirm") as Button).pressed.emit()
+	await _frames(2)
+	_check(not picker.visible and not _hud.is_modal_open() and not _hud.is_bike_picker_open(),
+		"Confirm closes the picker and clears the modal state")
+	_check(_bike.get_variant_id() == BikeVariants.GRAVEL
+		and _bike._rig.model_scene_path().ends_with("gravel_bike.glb"),
+		"chosen bike preset is applied to the Bike (green gravel model)")
+	_check(not _hud.choose_bike(BikeVariants.MTB), "choose_bike does nothing once the picker is closed")
+	await _frames(1)
+	_check(_controls.get_node("Joystick").visible, "touch controls return after the picker closes")
+	_check(_crosshair.visible, "the crosshair returns on foot after the picker closes")
+	# Return to the default red MTB so the rest of this suite uses the baseline tuning.
+	_bike.set_variant(BikeVariants.MTB)
+	await _frames(2)
+	_check(_bike.get_variant_id() == BikeVariants.MTB
+		and _bike._rig.model_scene_path().ends_with("red_bicycle.glb"),
+		"set_variant swaps the rig back to the red MTB")
 
 
 func _test_hud_nodes() -> void:
@@ -99,12 +162,34 @@ func _test_hud_nodes() -> void:
 	_check(_controls.get_node_or_null("Status") is TouchScreenButton
 		and _controls.get_node_or_null("ActionHint") is Label,
 		"TouchControls has the Status button and ActionHint label")
-	for id in ["SteerLeft", "SteerRight", "Brake", "Pedal", "Reset", "Interact", "Status"]:
+	_check(_crosshair != null and _crosshair is Control and _crosshair.theme != null
+		and _crosshair.theme.resource_path == "res://assets/ui/alto_theme.tres",
+		"Hud instances the node-based Crosshair using the shared Alto theme")
+	var dot := _crosshair.get_node_or_null("Center/Dot") as TextureRect
+	_check(dot != null and dot.texture != null and _crosshair.normal_texture != null
+		and _crosshair.active_texture != null
+		and _crosshair.normal_texture.resource_path.ends_with("crosshair_dot.png")
+		and _crosshair.active_texture.resource_path.ends_with("crosshair_dot_active.png"),
+		"crosshair is a real TextureRect dot with white + amber PNG textures")
+	var toast := _hud.get_node_or_null("Toast") as Toast
+	_check(toast != null and toast is Control and not toast.visible
+		and toast.theme != null and toast.theme.resource_path == "res://assets/ui/alto_theme.tres",
+		"Hud has a hidden node-based Toast using the shared Alto theme")
+	if toast != null:
+		toast.show_message("+1 Scrap added to inventory")
+		_check(toast.visible and toast.is_showing()
+			and toast.current_message() == "+1 Scrap added to inventory",
+			"Toast shows a pickup message immediately")
+		toast.visible = false
+		toast.modulate.a = 0.0
+	var buttons := ["SteerLeft", "SteerRight", "FrontBrake", "RearBrake", "Camera", "Pedal",
+		"Reset", "Interact", "Status", "ShiftUp", "ShiftDown"]
+	for id in buttons:
 		var b := _controls.get_node_or_null(id) as TouchScreenButton
 		if b == null or b.passby_press:
 			_check(false, "button %s must exist and not pass by presses" % id)
 			return
-	_check(true, "all 7 TouchScreenButtons have passby_press = false")
+	_check(true, "all %d TouchScreenButtons have passby_press = false" % buttons.size())
 
 
 func _test_hud_live() -> void:
@@ -163,9 +248,11 @@ func _test_bag_panel() -> void:
 	_check(not _controls.get_node("Interact").visible and not _controls.get_node("Joystick").visible
 		and not _controls.get_node("Status").visible,
 		"world buttons hide while the bag is open")
+	_check(not _crosshair.visible, "the crosshair hides while the bag panel is open")
 	bag.pressed.emit()
 	await _frames(1)
 	_check(not _panel.visible and not _hud.is_modal_open(), "tapping the bag button again closes the bag")
+	_check(_crosshair.visible, "the crosshair returns when the bag panel closes")
 
 	# Fill the bag with a few stacks and drive the panel through real slots/buttons.
 	_player.inventory.add("berries", 4)
@@ -220,7 +307,23 @@ func _test_bag_panel() -> void:
 	for i in inv.SLOT_COUNT:
 		if inv.item_at(i) == "empty_bottle":
 			empty_slot = i
-	_player.global_position = Vector3(80.0, 20.0, 80.0)  # irrelevant: not at a stream
+	# Find a dry spot well away from the new rivers/ponds (fixed points can
+	# land in water depending on the random world seed).
+	var dry := Vector3(80.0, 20.0, 80.0)
+	for ring in range(0, 60):
+		var found := false
+		for i in range(-ring, ring + 1):
+			for p in [Vector2(i, -ring), Vector2(i, ring), Vector2(-ring, i), Vector2(ring, i)]:
+				var wp: Vector2 = Vector2(80.0, 80.0) + p * 4.0
+				if _terrain.water_depth_at(wp.x, wp.y) <= 0.0 and _terrain.stream_distance(wp.x, wp.y) > 12.0:
+					dry = Vector3(wp.x, _terrain.height_at(wp.x, wp.y) + 0.1, wp.y)
+					found = true
+					break
+			if found:
+				break
+		if found:
+			break
+	_player.global_position = dry
 	_panel.get_node("Center/Panel/VBox/Row/Grid/Slot%d" % empty_slot).pressed.emit()
 	await _frames(2)
 	_check(fill.visible and not eat.visible and not drink.visible, "selecting Empty Bottle shows only Fill")
@@ -246,7 +349,8 @@ func _test_bag_panel() -> void:
 func _test_no_stream_here() -> void:
 	# The player may coincidentally stand near water; only assert when dry.
 	if _player.water_depth_here() <= 0.03:
-		_check(_player.nearest_water_distance() > _player.water_reach, "far from any stream there is no water interaction")
+		_check(_player.water_aim_distance() > _player.water_reach,
+			"far from any stream there is no water interaction")
 
 
 func _test_touch_interact_mount() -> void:
@@ -261,14 +365,26 @@ func _test_touch_interact_mount() -> void:
 	var interact := _controls.get_node("Interact") as TouchScreenButton
 	var status := _controls.get_node("Status") as TouchScreenButton
 	var hint := _controls.get_node("ActionHint") as Label
+	# On foot the interact offer is aim-based: looking away shows nothing,
+	# aiming the crosshair at the parked bike offers Mount.
+	_aim_flat(0.0, 0.0)
+	await _frames(2)
+	_check(_player.current_interaction().is_empty() and not interact.visible and not hint.visible,
+		"on foot with nothing aimed at, no Interact offer is shown")
+	_check(_crosshair.visible and not _crosshair.is_target_active(),
+		"crosshair is visible as an inactive white dot when no target is aimed")
+	_aim_at(_bike.global_position + Vector3(0.0, 0.7, 0.0))
 	await _frames(2)
 	var action := _player.current_interaction()
 	_check(str(action.get("id", "")) == "mount" and str(action.get("label", "")) == "Mount",
-		"near the parked bike the contextual action is Mount (%s)" % str(action))
+		"aiming at the parked bike the contextual action is Mount (%s)" % str(action))
 	_check(interact.visible and hint.visible and hint.text == "Mount",
 		"Interact button is shown with the 'Mount' hint")
+	_check(_crosshair.visible and _crosshair.is_target_active(),
+		"crosshair turns active (amber) while aiming at the bike")
 	_check(_controls.get_node("Joystick").visible and not _controls.get_node("Pedal").visible
-		and not _controls.get_node("Brake").visible,
+		and not _controls.get_node("FrontBrake").visible and not _controls.get_node("RearBrake").visible
+		and not _controls.get_node("Camera").visible,
 		"on foot: walk stick + Interact shown, drive buttons hidden")
 	_check(status.visible, "Status button is shown near the parked bike")
 
@@ -289,9 +405,11 @@ func _test_touch_interact_mount() -> void:
 	await _wait(0.2)
 	_check(_player.is_on_bike(), "pressing Interact near the bike mounts it")
 	await _frames(2)
-	_check(_controls.get_node("Pedal").visible and not _controls.get_node("Joystick").visible
-		and not _controls.get_node("Status").visible,
+	_check(_controls.get_node("Pedal").visible and _controls.get_node("FrontBrake").visible
+		and _controls.get_node("RearBrake").visible and _controls.get_node("Camera").visible
+		and not _controls.get_node("Joystick").visible and not _controls.get_node("Status").visible,
 		"on the bike: drive buttons shown, stick + Status hidden")
+	_check(not _crosshair.visible, "the crosshair hides while riding the bike")
 	var on_bike_action := _player.current_interaction()
 	_check(str(on_bike_action.get("id", "")) == "dismount" and str(on_bike_action.get("label", "")) == "Dismount",
 		"while riding the only contextual action is Dismount (%s)" % str(on_bike_action))
@@ -304,8 +422,12 @@ func _test_touch_interact_mount() -> void:
 	await _wait(0.2)
 	_check(not _player.is_on_bike() and _bike.is_parked(), "pressing Interact while stopped dismounts and parks the bike")
 	await _frames(2)
-	_check(str(_player.current_interaction().get("id", "")) == "mount" if _player.is_near_bike() else true,
-		"after dismounting, near the bike the action is Mount again")
+	_check(_crosshair.visible and not _crosshair.is_target_active(),
+		"crosshair returns as an inactive dot when dismounting")
+	_aim_at(_bike.global_position + Vector3(0.0, 0.7, 0.0))
+	await _frames(2)
+	_check(str(_player.current_interaction().get("id", "")) == "mount",
+		"after dismounting and aiming at the bike the action is Mount again")
 
 
 func _test_gear_hud_and_actions() -> void:
@@ -379,6 +501,8 @@ func _test_gear_hud_and_actions() -> void:
 
 
 func _find_wet(min_depth: float) -> Vector3:
+	# Prefer a river channel (long, steady depth along its tangent) over a pond
+	# so the riding and wading checks run on a consistent straight course.
 	var best := Vector3.ZERO
 	var best_d := INF
 	for ring in range(1, 70):
@@ -386,7 +510,7 @@ func _find_wet(min_depth: float) -> Vector3:
 			for p in [Vector2(i, -ring), Vector2(i, ring), Vector2(-ring, i), Vector2(ring, i)]:
 				var wp: Vector2 = p * 2.5
 				var d := _terrain.water_depth_at(wp.x, wp.y)
-				if d >= min_depth:
+				if d >= min_depth and _terrain.water_kind_at(wp.x, wp.y) == "river":
 					var r := wp.length()
 					if r < best_d:
 						best_d = r
@@ -422,27 +546,36 @@ func _test_water_actions() -> void:
 	await _teleport_player(_wet)
 	var depth := _player.water_depth_here()
 	_check(depth > 0.2, "player stands in stream water (depth %.2f m)" % depth)
-	_check(_player.nearest_water_distance() <= _player.water_reach, "stream water is within reach on foot")
 	_check(not _bike.pedal_blocked, "player starts with pedalling allowed")
 
 	var inv := _player.inventory
-	# No bottles at all -> no water action.
+	# No bottles at all -> no water action even when aiming at water.
 	inv.remove("empty_bottle", inv.count_of("empty_bottle"))
 	inv.remove("water_bottle", inv.count_of("water_bottle"))
+	_check(_aim_at_water(), "aimed the camera down at nearby stream water")
 	_check(_player.current_interaction().is_empty(), "at a stream with no bottles there is no water action")
 	_check(not _player.can_fill_bottle(), "cannot fill without an Empty Bottle")
 
-	# Empty bottle -> Fill Bottle.
+	# Empty bottle in hand but looking level (not at the water surface) -> no action.
 	inv.add("empty_bottle", 1)
+	_aim_flat(0.0, 0.0)
+	_check(_player.water_aim_distance() > _player.water_reach
+		and _player.current_interaction().is_empty() and not _player.can_fill_bottle(),
+		"carrying an Empty Bottle but not aiming at water offers no Fill action")
+	# Aim at the water surface -> Fill Bottle.
+	_check(_aim_at_water(), "aimed at the stream water surface within reach")
+	_check(_player.water_aim_distance() <= _player.water_reach, "stream water is within aim reach on foot")
 	var act := _player.current_interaction()
 	_check(str(act.get("id", "")) == "fill_bottle" and str(act.get("label", "")) == "Fill Bottle",
-		"with an Empty Bottle at a stream the action is Fill Bottle (%s)" % str(act))
+		"with an Empty Bottle aiming at a stream the action is Fill Bottle (%s)" % str(act))
 	_check(_player.can_fill_bottle(), "can_fill_bottle() is true")
-	await _frames(1)
+	await _frames(2)
 	var hint := _controls.get_node("ActionHint") as Label
 	var interact := _controls.get_node("Interact") as TouchScreenButton
 	_check(interact.visible and hint.visible and hint.text == "Fill Bottle",
 		"Interact button shows the 'Fill Bottle' hint")
+	_check(_crosshair.visible and _crosshair.is_target_active(),
+		"crosshair turns active while aiming at water with a bottle")
 	_check(_player.perform_interaction(act), "performing Fill Bottle succeeds")
 	_check(inv.count_of("empty_bottle") == 0 and inv.count_of("water_bottle") == 1,
 		"Fill Bottle turns the Empty Bottle into a Water Bottle")
@@ -465,11 +598,25 @@ func _test_water_actions() -> void:
 	_check(_player.perform_interaction(act), "second Fill Bottle works")
 	_check(inv.count_of("empty_bottle") == 0 and inv.count_of("water_bottle") == 2, "two Water Bottles now carried")
 
-	# Outside water reach there is no water action even with bottles.
-	_player.global_position = Vector3(_wet.x, _wet.y + 0.05, _wet.z) + Vector3(30.0, 0.0, 0.0)
+	# Outside water reach there is no water action even with bottles. Pick a dry
+	# spot ~30 m from the stream (another river/pond can sit near the offset).
+	var away := Vector3(_wet.x + 30.0, 0.0, _wet.z)
+	for ring in range(0, 30):
+		var found := false
+		for i in range(-ring, ring + 1):
+			for p in [Vector2(i, -ring), Vector2(i, ring), Vector2(-ring, i), Vector2(ring, i)]:
+				var wp: Vector2 = Vector2(_wet.x + 30.0, _wet.z) + p * 3.0
+				if _terrain.water_depth_at(wp.x, wp.y) <= 0.0 and _terrain.stream_distance(wp.x, wp.y) > 8.0:
+					away = Vector3(wp.x, _terrain.height_at(wp.x, wp.y) + 0.05, wp.y)
+					found = true
+					break
+			if found:
+				break
+		if found:
+			break
+	_player.global_position = away
 	await _frames(2)
-	if _player.water_depth_here() <= 0.03 and _player.nearest_water_distance() > _player.water_reach:
-		_check(_player.current_interaction().is_empty(), "30 m from the stream there is no Fill/Drink action")
+	_check(_player.current_interaction().is_empty(), "away from the stream there is no Fill/Drink action")
 
 	# Player does not wade while on the bike: no Fill/Drink while riding.
 	_bike.global_position = Vector3(_wet.x, _wet.y + 0.9, _wet.z)
@@ -697,6 +844,36 @@ func _test_wading() -> void:
 	Input.action_release("accelerate")
 	_check(wet_speed <= expected + 0.4, "wading speed is cut by water depth (%.2f m/s, target %.2f, depth %.2f m)" % [wet_speed, expected, depth])
 	_check(wet_speed < dry_speed - 0.2 or depth < 0.1, "wading is clearly slower than walking on dry ground (%.2f vs %.2f)" % [wet_speed, dry_speed])
+
+
+func _aim_at(point: Vector3) -> void:
+	var eye := _player.global_position + Vector3.UP * 1.6
+	var d := point - eye
+	_player.rotation.y = atan2(-d.x, -d.z)
+	var flat := Vector2(d.x, d.z).length()
+	var limit := deg_to_rad(_player.max_pitch_deg)
+	_player._pitch = clampf(atan2(d.y, maxf(flat, 0.0001)), -limit, limit)
+	_player._head.rotation.x = _player._pitch
+
+
+func _aim_flat(yaw: float, pitch: float) -> void:
+	_player.rotation.y = yaw
+	_player._pitch = pitch
+	_player._head.rotation.x = pitch
+
+
+## Looks for water within aim reach around the player and aims at its surface.
+func _aim_at_water() -> bool:
+	for r: float in [0.7, 1.0, 1.4, 1.8, 2.2, 2.6]:
+		for i in 16:
+			var ang := TAU * float(i) / 16.0
+			var p: Vector3 = _player.global_position + Vector3(cos(ang), 0.0, sin(ang)) * r
+			if _terrain.water_depth_at(p.x, p.z) > 0.08:
+				var level := _terrain.stream_water_level_at(p.x, p.z)
+				_aim_at(Vector3(p.x, level, p.z))
+				if _player.water_aim_distance() <= _player.water_reach:
+					return true
+	return false
 
 
 func _frames(n: int) -> void:

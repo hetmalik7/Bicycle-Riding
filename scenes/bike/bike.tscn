@@ -42,3 +42,9 @@ script = ExtResource("2_rig")
 [node name="RiderCamera" type="Camera3D" parent="VisualPivot" unique_id=967096156]
 transform = Transform3D(1, 0, 0, 0, 0.97803, 0.20846, 0, -0.20846, 0.97803, 0, 1.42, 0.22)
 fov = 76.0
+
+[node name="ChaseCamera" type="Camera3D" parent="." unique_id=774511203]
+top_level = true
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.75, 3.8)
+fov = 68.0
+near = 0.05

@@ -132,6 +132,59 @@ func _run() -> void:
 	_check(overlap_checked and overlap_overridden,
 		"where a street crosses a mud trail the surface is road")
 
+	# High-speed mud cornering: edge-to-edge mud (all terrain is mud) so the
+	# bike stays on the real grip 0.74 + drag surface while turning at 12 m/s.
+	_gen.roads_enabled = false
+	_gen.trail_half_width = 5000.0
+	var mud_basis := Basis(Vector3.UP, atan2(-mud_dir.x, -mud_dir.y))
+	var mud_spawn := Transform3D(mud_basis, Vector3(mud_pt.x, 0.1, mud_pt.y))
+	_bike.set_inputs(0.0, 0.0, 0.0)
+	_bike.reset_to_spawn(mud_spawn)
+	await _wait(0.2)
+	var mud_fwd := -_bike.global_transform.basis.z
+	_bike.linear_velocity = mud_fwd * 12.0
+	_bike.angular_velocity = Vector3.ZERO
+	await _wait(0.05)
+	var ms0 := _bike.forward_speed()
+	_bike.set_inputs(0.0, 0.0, 0.0)
+	await _wait(1.0)
+	var mud_straight_loss := ms0 - _bike.forward_speed()
+
+	_bike.set_inputs(0.0, 0.0, 0.0)
+	_bike.reset_to_spawn(mud_spawn)
+	await _wait(0.2)
+	while _bike.current_gear() < 7:
+		_bike.shift_gear(1)
+	mud_fwd = -_bike.global_transform.basis.z
+	_bike.linear_velocity = mud_fwd * 12.0
+	_bike.angular_velocity = Vector3.ZERO
+	await _wait(0.05)
+	var mt0 := _bike.forward_speed()
+	var mt_yaw0 := rad_to_deg(atan2(-mud_fwd.x, -mud_fwd.z))
+	_bike.set_inputs(1.0, 0.0, 0.0)
+	var mt_lat := 0.0
+	var mt_lean := 0.0
+	for i in 60:
+		await physics_frame
+		var b := _bike.global_transform.basis
+		mt_lat = maxf(mt_lat, absf(_bike.linear_velocity.dot(b.x)))
+		mt_lean = maxf(mt_lean, absf(float(_bike.get_telemetry().lean_deg)))
+	var mt_loss := mt0 - _bike.forward_speed()
+	var mt_fwd := -_bike.global_transform.basis.z
+	var mt_yaw := absf(rad_to_deg(angle_difference(deg_to_rad(mt_yaw0), deg_to_rad(atan2(-mt_fwd.x, -mt_fwd.z)))))
+	print("[surfaces] 12 m/s mud 1 s: straight loss %.2f, turn loss %.2f, yaw %.1f deg, side slip %.2f m/s, lean %.1f deg" % [
+		mud_straight_loss, mt_loss, mt_yaw, mt_lat, mt_lean])
+	_check(_bike.surface_type == "mud", "high-speed test stays on mud (%s)" % _bike.surface_type)
+	_check(mt_yaw > 10.0, "bike turns on mud at 12 m/s (%.1f deg in 1 s)" % mt_yaw)
+	_check(mt_lat < 0.6, "mud turn at speed does not slide out (max side slip %.2f m/s)" % mt_lat)
+	_check(mt_loss - mud_straight_loss < 0.5,
+		"mud turn at speed keeps its speed (loss %.2f vs straight %.2f m/s)" % [mt_loss, mud_straight_loss])
+	_check(mt_lean > 10.0 and mt_lean < 30.0,
+		"mud cornering lean is scaled down to the available grip (max %.1f deg < 35)" % mt_lean)
+	_bike.set_inputs(0.0, 0.0, 0.0)
+	_gen.trail_half_width = 2.0
+	_gen.roads_enabled = true
+
 	world.queue_free()
 	_gen.queue_free()
 	await _frames(3)

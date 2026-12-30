@@ -22,7 +22,8 @@ func _initialize() -> void:
 
 func _run() -> void:
 	# The actions the bike script reads must exist in the InputMap.
-	for action in ["accelerate", "brake", "steer_left", "steer_right", "reset", "shift_up", "shift_down"]:
+	for action in ["accelerate", "brake", "brake_front", "brake_rear", "steer_left", "steer_right",
+			"reset", "shift_up", "shift_down", "toggle_camera"]:
 		_check(InputMap.has_action(action), "input action '%s' is defined" % action)
 
 	var packed: PackedScene = load(SCENE_PATH)
@@ -31,6 +32,11 @@ func _run() -> void:
 		return
 	var world: Node = packed.instantiate()
 	root.add_child(world)
+	_check(world.get_node_or_null("Obstacles/Ramp") is StaticBody3D,
+		"test scene has a static ramp")
+	_check(world.get_node_or_null("Obstacles/Bump1") is StaticBody3D
+		and world.get_node_or_null("Obstacles/Bump4") is StaticBody3D,
+		"test scene has bumps to ride over")
 
 	_bike = world.get_node("Bike") as Bike
 	# Mount the bike so physics checks can drive it.
@@ -110,7 +116,7 @@ func _test_brake_no_reverse() -> void:
 	var speed1 := _bike.forward_speed()
 	_snapshot("1 s brake")
 	_check(speed1 < speed0 - 2.0, "brake: %.1f -> %.1f m/s in 1 s" % [speed0, speed1])
-	_check(_tilt_deg() < 5.0, "brake: stays upright (tilt %.2f deg)" % _tilt_deg())
+	_check(_tilt_deg() < 7.0, "brake: stays upright with plush dive (tilt %.2f deg < 7)" % _tilt_deg())
 
 	await _wait(2.5)
 	var speed2 := _bike.forward_speed()

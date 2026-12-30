@@ -44,9 +44,13 @@ func _test_scene_setup() -> Node:
 		return world
 	cycle.auto_advance = false
 
-	# 10-minute day -> night -> day loop.
-	_check(is_equal_approx(cycle.cycle_duration, 600.0),
-		"cycle loops in 10 minutes (%.1f s)" % cycle.cycle_duration)
+	# 8-minute loop: 5-minute day and 3-minute night.
+	_check(is_equal_approx(cycle.day_duration, 300.0),
+		"day lasts 5 minutes (%.1f s)" % cycle.day_duration)
+	_check(is_equal_approx(cycle.night_duration, 180.0),
+		"night lasts 3 minutes (%.1f s)" % cycle.night_duration)
+	_check(is_equal_approx(cycle.cycle_duration, 480.0),
+		"cycle loops in 8 minutes (%.1f s)" % cycle.cycle_duration)
 	_check(cycle.start_time > 0.69 and cycle.start_time < 0.72,
 		"world starts in the golden hour (time %.3f)" % cycle.start_time)
 	_check(absf(cycle.time_of_day - cycle.start_time) < 0.02,
@@ -116,12 +120,23 @@ func _test_scene_setup() -> Node:
 func _test_cycle_timing(world: Node) -> void:
 	var cycle := world.get_node("DayNightCycle") as DayNightCycle
 	cycle.set_time_of_day(0.5)
+	cycle.advance(75.0)
+	_check(absf(cycle.time_of_day - 0.625) < 1e-4, "75 s of daylight moves noon a quarter way to sunset (%.3f)" % cycle.time_of_day)
+	cycle.set_time_of_day(0.5)
 	cycle.advance(150.0)
-	_check(absf(cycle.time_of_day - 0.75) < 1e-4, "advance(150 s) moves noon to sunset (%.3f)" % cycle.time_of_day)
+	_check(absf(cycle.time_of_day - 0.75) < 1e-4, "half the day (150 s) moves noon to sunset (%.3f)" % cycle.time_of_day)
+	cycle.advance(90.0)
+	_check(absf(cycle.time_of_day - 0.0) < 1e-4, "half the night (90 s) moves sunset to midnight (%.3f)" % cycle.time_of_day)
+	cycle.advance(90.0)
+	_check(absf(cycle.time_of_day - 0.25) < 1e-4, "the 180 s night ends at sunrise (%.3f)" % cycle.time_of_day)
 	cycle.advance(300.0)
-	_check(absf(cycle.time_of_day - 0.25) < 1e-4, "cycle wraps at midnight (%.3f)" % cycle.time_of_day)
-	cycle.advance(600.0)
-	_check(absf(cycle.time_of_day - 0.25) < 1e-4, "a full 600 s loop returns to the same time (%.3f)" % cycle.time_of_day)
+	_check(absf(cycle.time_of_day - 0.75) < 1e-4, "the 300 s day returns to sunset (%.3f)" % cycle.time_of_day)
+	cycle.advance(480.0)
+	_check(absf(cycle.time_of_day - 0.75) < 1e-4, "a full 480 s loop returns to the same time (%.3f)" % cycle.time_of_day)
+	cycle.set_time_of_day(0.74)
+	cycle.advance(60.0)
+	_check(cycle.time_of_day > 0.85 and cycle.time_of_day < 0.95,
+		"advance crosses sunset into night at the night rate (%.3f)" % cycle.time_of_day)
 	cycle.set_time_of_day(0.99)
 	cycle.advance(12.0)
 	_check(cycle.time_of_day > 0.0 and cycle.time_of_day < 0.05, "advance wraps 0.99 through midnight (%.3f)" % cycle.time_of_day)

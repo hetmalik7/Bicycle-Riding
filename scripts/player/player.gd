@@ -10,7 +10,12 @@ extends CharacterBody3D
 ##
 ## v0.2: owns the ten-slot inventory and the survival needs, wades slower in
 ## stream water and resolves the single contextual Interact action (Mount,
-## Dismount, Collect, Pick Berries, Fill Bottle, Drink, Rest until Sunrise).
+## Dismount, Take/Swap Bike, Pick Up, Pick Berries, Fill Bottle, Drink, Rest
+## until Sunrise). On foot the action is chosen by aiming the screen-centre
+## crosshair at a target within reach.
+
+## Emitted when `add_item` moves items into the bag (Hud toast listens).
+signal item_added(item_id: String, count: int)
 
 @export_group("Walk")
 ## Walking speed on foot, in m/s.
@@ -31,8 +36,14 @@ extends CharacterBody3D
 @export_range(0.1, 1.0, 0.01) var wade_slow_factor: float = 0.45
 ## Water depth (m) at which wading is slowest.
 @export var wade_slow_depth: float = 0.55
-## How far (m) from the player water can still be reached for Fill / Drink.
-@export var water_reach: float = 1.8
+## How far (m) along the aim ray water can be reached for Fill / Drink.
+@export var water_reach: float = 3.5
+
+@export_group("Aim")
+## How far (m) the screen-centre aim ray can reach a target on foot.
+@export var aim_range: float = 3.5
+## Extra slack (m) added around a target's aim bounds to make aiming forgiving.
+@export var aim_assist: float = 0.15
 
 @export_group("Bike")
 ## How close (metres from the player to the bike's outline) the Interact prompt
@@ -85,23 +96,60 @@ func is_near_bike() -> bool:
 	return _bike.is_parked() and _bike_in_reach()
 
 
+## Adds `count` of `id` to the bag when all of it fits, emitting `item_added`
+## so the HUD can show a pickup message. Returns false (bag untouched) when it
+## does not fit or the item is unknown.
+func add_item(id: String, count: int = 1) -> bool:
+	if id.is_empty() or count <= 0 or not inventory.can_add(id, count):
+		return false
+	if inventory.add(id, count) != 0:
+		return false
+	item_added.emit(id, count)
+	return true
+
+
 ## True when the contextual Interact button should be offered.
 func can_interact() -> bool:
 	return not current_interaction().is_empty()
 
 
+## World-space origin of the on-foot aim ray (the active eye camera).
+func aim_origin() -> Vector3:
+	return _camera.global_position
+
+
+## Unit forward direction of the on-foot aim ray (screen centre).
+func aim_direction() -> Vector3:
+	return (-_camera.global_transform.basis.z).normalized()
+
+
+## Distance along the aim ray to `target`'s bounds, or INF when not aimed at /
+## out of reach / on the bike. Targets expose `aim_test(origin, dir, assist,
+## max_dist)` using the math bounds in Aim.
+func aim_distance_to(target: Node) -> float:
+	if _on_bike or not is_inside_tree() or target == null or not is_instance_valid(target):
+		return INF
+	if not target.has_method("aim_test"):
+		return INF
+	return float(target.call("aim_test", aim_origin(), aim_direction(), aim_assist, aim_range))
+
+
 ## Contextual Interact action right now, or {} when there is none.
-## On the bike it is only Dismount. On foot the nearest valid candidate wins:
-## Mount, an interactable node in group "interactables" (loot, berries,
-## shelter rest), or a stream (Fill Bottle / Drink).
+## On the bike it is only Dismount. On foot the aimed target within reach wins:
+## Mount, an interactable node in group "interactables" (loot, berries, clean
+## garage bike, shelter rest), or water (Fill Bottle / Drink). Specific targets
+## outrank the shelter Rest fallback when both are aimed at.
 func current_interaction() -> Dictionary:
 	if _on_bike:
 		if _bike.can_dismount():
 			return {"id": "dismount", "label": "Dismount", "distance": 0.0}
 		return {}
 	var best := {}
-	if is_near_bike():
-		best = {"id": "mount", "label": "Mount", "distance": _bike_gap()}
+	if _bike.is_parked():
+		var bike_hit := _bike_aim_distance()
+		if bike_hit <= aim_range:
+			best = {"id": "mount", "label": "Mount", "distance": bike_hit}
+	var rest_best := {}
 	if is_inside_tree():
 		for node in get_tree().get_nodes_in_group("interactables"):
 			if not node.has_method("interaction_offer"):
@@ -109,13 +157,20 @@ func current_interaction() -> Dictionary:
 			var offer: Dictionary = node.interaction_offer(self)
 			if offer.is_empty():
 				continue
-			if best.is_empty() or float(offer.get("distance", INF)) < float(best["distance"]):
+			var offer_dist := float(offer.get("distance", INF))
+			if str(offer.get("id", "")) == "rest":
+				if rest_best.is_empty() or offer_dist < float(rest_best["distance"]):
+					rest_best = offer
+			elif best.is_empty() or offer_dist < float(best["distance"]):
 				best = offer
-	var water_d := nearest_water_distance()
-	if water_d <= water_reach:
-		var water_offer := _water_interaction(water_d)
-		if not water_offer.is_empty() and (best.is_empty() or water_d < float(best["distance"])):
-			best = water_offer
+	if inventory.count_of("empty_bottle") > 0 or inventory.count_of("water_bottle") > 0:
+		var water_d := water_aim_distance()
+		if water_d <= water_reach:
+			var water_offer := _water_interaction(water_d)
+			if not water_offer.is_empty() and (best.is_empty() or water_d < float(best["distance"])):
+				best = water_offer
+	if best.is_empty():
+		best = rest_best
 	return best
 
 
@@ -158,25 +213,29 @@ func water_depth_here() -> float:
 	return _terrain.water_depth_at(global_position.x, global_position.z)
 
 
-## Rough distance to the nearest reachable stream water: 0 when wading, the
-## ring radius when water touches a nearby sample point, INF when none.
-func nearest_water_distance() -> float:
+## Distance along the aim ray to stream/pond water at or below its surface,
+## or INF when not aiming at water within `water_reach`. Sampled in small steps
+## against the terrain generator's water field (no water physics bodies).
+func water_aim_distance() -> float:
 	if _terrain == null or not is_instance_valid(_terrain) or _on_bike:
 		return INF
-	if water_depth_here() > 0.03:
-		return 0.0
-	for r: float in [0.9, 1.7]:
-		for i in 8:
-			var ang := TAU * float(i) / 8.0
-			var p: Vector3 = global_position + Vector3(cos(ang), 0.0, sin(ang)) * r
-			if _terrain.water_depth_at(p.x, p.z) > 0.03:
-				return r
+	var origin := aim_origin()
+	var dir := aim_direction()
+	var step := 0.1
+	var t := 0.0
+	while t <= water_reach + 0.0001:
+		var p := origin + dir * t
+		if _terrain.water_depth_at(p.x, p.z) > 0.03:
+			var level := _terrain.stream_water_level_at(p.x, p.z)
+			if p.y <= level + 0.02:
+				return t
+		t += step
 	return INF
 
 
-## True when the player is at water and carries an empty bottle to fill.
+## True when the player aims at water and carries an empty bottle to fill.
 func can_fill_bottle() -> bool:
-	return inventory.count_of("empty_bottle") > 0 and nearest_water_distance() <= water_reach
+	return inventory.count_of("empty_bottle") > 0 and water_aim_distance() <= water_reach
 
 
 ## Fills one Empty Bottle at a stream: Empty Bottle -> Water Bottle.
@@ -338,6 +397,12 @@ func _bike_gap() -> float:
 
 func _bike_in_reach() -> bool:
 	return _bike_gap() <= interact_range
+
+
+## Distance along the aim ray to the parked bike's body box, or INF.
+func _bike_aim_distance() -> float:
+	var box := AABB(Vector3(-0.35, 0.0, -0.95), Vector3(0.7, 1.45, 1.9)).grow(aim_assist)
+	return Aim.ray_aabb_local(_bike, aim_origin(), aim_direction(), box, aim_range)
 
 
 func _mount() -> void:

@@ -14,7 +14,9 @@ const SPAWN := Vector3(0, 0.55, 0)
 const BUTTONS := {
 	&"left": {"node": "SteerLeft", "action": &"steer_left"},
 	&"right": {"node": "SteerRight", "action": &"steer_right"},
-	&"brake": {"node": "Brake", "action": &"brake"},
+	&"brake_front": {"node": "FrontBrake", "action": &"brake_front"},
+	&"brake_rear": {"node": "RearBrake", "action": &"brake_rear"},
+	&"camera": {"node": "Camera", "action": &"toggle_camera"},
 	&"pedal": {"node": "Pedal", "action": &"accelerate"},
 	&"reset": {"node": "Reset", "action": &"reset"},
 	&"shift_up": {"node": "ShiftUp", "action": &"shift_up"},
@@ -71,14 +73,17 @@ func _run() -> void:
 	var pedal := _button_center(&"pedal")
 	var left := _button_center(&"left")
 	var right := _button_center(&"right")
-	var brake := _button_center(&"brake")
+	var brake_front := _button_center(&"brake_front")
+	var brake_rear := _button_center(&"brake_rear")
+	var camera := _button_center(&"camera")
 	var reset := _button_center(&"reset")
 	var shift_up := _button_center(&"shift_up")
 	var shift_down := _button_center(&"shift_down")
 
 	# No two visible buttons may overlap their touch areas.
 	var overlap := ""
-	var ids := ["left", "right", "brake", "pedal", "reset", "interact", "shift_up", "shift_down"]
+	var ids := ["left", "right", "brake_front", "brake_rear", "camera", "pedal", "reset",
+		"interact", "shift_up", "shift_down"]
 	for i in ids.size():
 		for j in range(i + 1, ids.size()):
 			var a := _button(StringName(ids[i]))
@@ -92,6 +97,9 @@ func _run() -> void:
 	_check(overlap == "", "visible drive buttons do not overlap (%s)" % overlap)
 	_check(not shift_up.is_equal_approx(pedal) and not shift_up.is_equal_approx(reset),
 		"shift buttons sit clear of pedal and reset")
+	_check(not brake_front.is_equal_approx(brake_rear) and not brake_rear.is_equal_approx(pedal),
+		"front and rear brake buttons are separate and clear of the pedal")
+	_check(_bike.is_chase_camera(), "mount starts in the third-person chase camera")
 
 	# Touch on empty space does nothing.
 	var empty := Vector2(_controls.size.x * 0.5, _controls.size.y * 0.2)
@@ -130,9 +138,9 @@ func _run() -> void:
 	_check(not Input.is_action_pressed("steer_left") and not Input.is_action_pressed("steer_right")
 		and Input.is_action_pressed("accelerate"),
 		"lift steering finger: steering released, pedal still held")
-	await _wait(0.8)
+	await _wait(2.0)
 	_check(absf(_bike.steering) < 0.02 and absf(_pivot.rotation.z) < 0.03,
-		"lift steering finger: steering and lean return to centre (%.3f / %.3f)" % [_bike.steering, _pivot.rotation.z])
+		"lift steering finger: steering and lean return to centre (~2 s, %.3f / %.3f)" % [_bike.steering, _pivot.rotation.z])
 
 	# Press the right button fresh with finger 2 while the pedal is still held.
 	await _touch(2, right, true)
@@ -152,14 +160,42 @@ func _run() -> void:
 	await _touch(1, pedal, false)
 	_check(not Input.is_action_pressed("accelerate"), "lift pedal finger: 'accelerate' released")
 	var speed_before_brake := _bike.forward_speed()
-	await _touch(3, brake, true)
-	_check(Input.is_action_pressed("brake"), "brake touch presses 'brake'")
-	await _wait(1.0)
+	await _touch(3, brake_front, true)
+	_check(Input.is_action_pressed("brake_front") and not Input.is_action_pressed("brake_rear"),
+		"front brake touch presses only 'brake_front'")
+	await _wait(0.3)
+	var brake_tel := _bike.get_telemetry()
+	_check(float(brake_tel.get("front_brake", 0.0)) > 0.9 and float(brake_tel.get("rear_brake", 0.0)) < 0.05,
+		"front brake drives the front wheel only (%.2f / %.2f)" % [
+			float(brake_tel.get("front_brake", 0.0)), float(brake_tel.get("rear_brake", 0.0))])
+	await _wait(0.7)
 	var speed_after_brake := _bike.forward_speed()
 	_check(speed_after_brake < speed_before_brake - 2.0,
-		"brake: %.1f -> %.1f m/s in 1 s" % [speed_before_brake, speed_after_brake])
-	await _touch(3, brake, false)
-	_check(not Input.is_action_pressed("brake"), "brake finger lifted: 'brake' released")
+		"front brake: %.1f -> %.1f m/s in 1 s" % [speed_before_brake, speed_after_brake])
+	await _touch(3, brake_front, false)
+	_check(not Input.is_action_pressed("brake_front"), "front brake finger lifted: released")
+	await _touch(3, brake_rear, true)
+	_check(Input.is_action_pressed("brake_rear") and not Input.is_action_pressed("brake_front"),
+		"rear brake touch presses only 'brake_rear'")
+	await _wait(0.3)
+	brake_tel = _bike.get_telemetry()
+	_check(float(brake_tel.get("rear_brake", 0.0)) > 0.9 and float(brake_tel.get("front_brake", 0.0)) < 0.05,
+		"rear brake drives the rear wheel only (%.2f / %.2f)" % [
+			float(brake_tel.get("front_brake", 0.0)), float(brake_tel.get("rear_brake", 0.0))])
+	await _touch(3, brake_rear, false)
+	_check(not Input.is_action_pressed("brake_rear"), "rear brake finger lifted: released")
+
+	# Camera toggle button switches chase <-> first-person.
+	await _touch(12, camera, true)
+	_check(Input.is_action_pressed("toggle_camera"), "camera touch presses 'toggle_camera'")
+	await _wait(0.1)
+	_check(not _bike.is_chase_camera(), "camera button switches to first-person view")
+	await _touch(12, camera, false)
+	_check(not Input.is_action_pressed("toggle_camera"), "camera finger lifted: released")
+	await _touch(12, camera, true)
+	await _wait(0.1)
+	_check(_bike.is_chase_camera(), "camera button switches back to the chase view")
+	await _touch(12, camera, false)
 
 	# Reset button while still rolling.
 	await _touch(4, reset, true)
@@ -194,14 +230,14 @@ func _run() -> void:
 
 	# Two fingers on two buttons at once; lifting one must not affect the other.
 	await _touch(5, pedal, true)
-	await _touch(6, brake, true)
-	_check(Input.is_action_pressed("accelerate") and Input.is_action_pressed("brake"),
-		"two separate buttons at once work (pedal + brake)")
+	await _touch(6, brake_rear, true)
+	_check(Input.is_action_pressed("accelerate") and Input.is_action_pressed("brake_rear"),
+		"two separate buttons at once work (pedal + rear brake)")
 	await _touch(5, pedal, false)
-	_check(not Input.is_action_pressed("accelerate") and Input.is_action_pressed("brake"),
-		"lifting pedal leaves brake held")
-	await _touch(6, brake, false)
-	_check(not Input.is_action_pressed("brake"), "lifting brake releases it")
+	_check(not Input.is_action_pressed("accelerate") and Input.is_action_pressed("brake_rear"),
+		"lifting pedal leaves rear brake held")
+	await _touch(6, brake_rear, false)
+	_check(not Input.is_action_pressed("brake_rear"), "lifting rear brake releases it")
 
 	# Focus loss / app pause with a finger down must not leave an action stuck.
 	await _touch(7, pedal, true)
@@ -235,6 +271,9 @@ func _run() -> void:
 		"shift buttons hide on foot")
 	_check(_controls.get_node("Joystick").visible and not _controls.get_node("Pedal").visible,
 		"on foot again: stick returns and drive buttons hide")
+	_check(not _controls.get_node("FrontBrake").visible and not _controls.get_node("RearBrake").visible
+		and not _controls.get_node("Camera").visible,
+		"on foot: both brake buttons and camera toggle hide")
 	_check(not Input.is_action_pressed("shift_up") and not Input.is_action_pressed("shift_down"),
 		"no shift action left held after dismount")
 
@@ -253,7 +292,8 @@ func _button_center(id: StringName) -> Vector2:
 
 
 func _any_drive_action_pressed() -> bool:
-	for action in ["accelerate", "brake", "steer_left", "steer_right", "reset", "shift_up", "shift_down"]:
+	for action in ["accelerate", "brake", "brake_front", "brake_rear", "steer_left", "steer_right",
+			"reset", "shift_up", "shift_down", "toggle_camera"]:
 		if Input.is_action_pressed(action):
 			return true
 	return false

@@ -1,12 +1,13 @@
 class_name BikeRig
 extends Node3D
-## Visual rig for the red bicycle model (assets/bike/red_bicycle.glb).
+## Visual rig for the playable bicycle models (assets/bike/red_bicycle.glb and
+## assets/bike/gravel_bike.glb, which share the same node hierarchy).
 ## Animates wheels, steering around the raked head tube, cranks with level
 ## pedals, and the shifter paddles. No physics lives here.
 
 @export_group("Geometry")
-## Steering axis tilt from vertical, in degrees (head tube rake).
-@export var head_rake_deg: float = 24.0
+## Fallback wheel radius (metres) used only before a model is bound; Bike
+## reads the real radius from the bound model's axle height.
 @export var wheel_radius: float = 0.36
 
 @export_group("Cranks")
@@ -24,21 +25,25 @@ extends Node3D
 @export var left_paddle_click_angle: float = 0.16
 @export var shifter_return_speed: float = 12.0
 
-@onready var _model: Node3D = $Model
-@onready var _bicycle: Node3D = $Model/Bicycle
-@onready var _frame: MeshInstance3D = $Model/Bicycle/Frame
-@onready var _rear_wheel: MeshInstance3D = $Model/Bicycle/RearWheel
-@onready var _crankset: MeshInstance3D = $Model/Bicycle/Crankset
-@onready var _pedal_right: MeshInstance3D = $Model/Bicycle/Crankset/PedalRight
-@onready var _pedal_left: MeshInstance3D = $Model/Bicycle/Crankset/PedalLeft
-@onready var _steering_pivot: Node3D = $Model/Bicycle/SteeringPivot
-@onready var _fork_bars: MeshInstance3D = $Model/Bicycle/SteeringPivot/ForkAndBars
-@onready var _front_wheel: MeshInstance3D = $Model/Bicycle/SteeringPivot/FrontWheel
-@onready var _shifter_right_paddle: MeshInstance3D = $Model/Bicycle/SteeringPivot/ShifterRightPaddle
-@onready var _shifter_right_trigger: MeshInstance3D = $Model/Bicycle/SteeringPivot/ShifterRightTrigger
-@onready var _shifter_left_paddle: MeshInstance3D = $Model/Bicycle/SteeringPivot/ShifterLeftPaddle
+var _model: Node3D
+var _model_scene_path: String = ""
+var _bicycle: Node3D
+var _frame: MeshInstance3D
+var _rear_wheel: MeshInstance3D
+var _crankset: MeshInstance3D
+var _pedal_right: MeshInstance3D
+var _pedal_left: MeshInstance3D
+var _steering_pivot: Node3D
+var _fork_bars: MeshInstance3D
+var _front_wheel: MeshInstance3D
+var _shifter_right_paddle: MeshInstance3D
+var _shifter_right_trigger: MeshInstance3D
+var _shifter_left_paddle: MeshInstance3D
 
 var _rake: float = 0.0
+## Head-tube rake in degrees derived from the bound model's steering pivot
+## (24 deg on the red MTB, ~18.5 deg on the green gravel bike).
+var head_rake_deg: float = 24.0
 var _pivot_base_basis: Basis = Basis.IDENTITY
 var _pivot_base_pos: Vector3 = Vector3.ZERO
 var _front_wheel_base_pos: Vector3 = Vector3.ZERO
@@ -61,15 +66,86 @@ var _left_dir: float = 1.0
 
 
 func _ready() -> void:
-	_rake = deg_to_rad(head_rake_deg)
+	_model = get_node_or_null("Model") as Node3D
+	assert(_model != null, "BikeRig: expects a Model node under Rig.")
+	_model_scene_path = BikeVariants.model_path(BikeVariants.DEFAULT)
+	_bind_model()
+	update_rig(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, _gear)
+
+
+## Swaps the visible bicycle model (e.g. red MTB for the green gravel bike).
+## Returns true when a new model instance was loaded; false when `scene_path`
+## is already the bound model.
+func set_model(scene_path: String) -> bool:
+	if scene_path == _model_scene_path and _model != null:
+		return false
+	var packed := load(scene_path) as PackedScene
+	assert(packed != null, "BikeRig: cannot load bicycle model %s." % scene_path)
+	if packed == null:
+		return false
+	var inst := packed.instantiate() as Node3D
+	inst.name = "Model"
+	if _model != null:
+		var idx := _model.get_index()
+		remove_child(_model)
+		_model.queue_free()
+		add_child(inst)
+		move_child(inst, idx)
+	else:
+		add_child(inst)
+	_model = inst
+	_model_scene_path = scene_path
+	_bind_model()
+	update_rig(0.0, 0.0, _steer, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, _gear)
+	return true
+
+
+## Rest axle positions of the bound model in the rig's local space
+## ({"front": Vector3, "rear": Vector3}), used by Bike to align its wheel
+## mounts and tire radius with whichever model is mounted.
+func model_axle_points() -> Dictionary:
+	var front := _pivot_base_pos + _pivot_base_basis * _front_wheel_base_pos
+	return {"front": front, "rear": _rear_wheel_base_pos}
+
+
+## Current model scene path bound to the rig.
+func model_scene_path() -> String:
+	return _model_scene_path
+
+
+func _bind_model() -> void:
+	_bicycle = _model.get_node_or_null("Bicycle") as Node3D
+	assert(_bicycle != null, "BikeRig: %s has no Bicycle node." % _model_scene_path)
+	_frame = _bicycle.get_node_or_null("Frame") as MeshInstance3D
+	_rear_wheel = _bicycle.get_node_or_null("RearWheel") as MeshInstance3D
+	_crankset = _bicycle.get_node_or_null("Crankset") as MeshInstance3D
+	_pedal_right = _bicycle.get_node_or_null("Crankset/PedalRight") as MeshInstance3D
+	_pedal_left = _bicycle.get_node_or_null("Crankset/PedalLeft") as MeshInstance3D
+	_steering_pivot = _bicycle.get_node_or_null("SteeringPivot") as Node3D
+	_fork_bars = _bicycle.get_node_or_null("SteeringPivot/ForkAndBars") as MeshInstance3D
+	_front_wheel = _bicycle.get_node_or_null("SteeringPivot/FrontWheel") as MeshInstance3D
+	_shifter_right_paddle = _bicycle.get_node_or_null("SteeringPivot/ShifterRightPaddle") as MeshInstance3D
+	_shifter_right_trigger = _bicycle.get_node_or_null("SteeringPivot/ShifterRightTrigger") as MeshInstance3D
+	_shifter_left_paddle = _bicycle.get_node_or_null("SteeringPivot/ShifterLeftPaddle") as MeshInstance3D
+	assert(_frame != null and _rear_wheel != null and _crankset != null \
+		and _pedal_right != null and _pedal_left != null and _steering_pivot != null \
+		and _fork_bars != null and _front_wheel != null \
+		and _shifter_right_paddle != null and _shifter_right_trigger != null \
+		and _shifter_left_paddle != null,
+		"BikeRig: model %s is missing expected bicycle parts." % _model_scene_path)
 	_pivot_base_basis = _steering_pivot.transform.basis.orthonormalized()
 	_pivot_base_pos = _steering_pivot.position
+	# The head-tube rake comes straight from the model's steering pivot.
+	_rake = acos(clampf(_pivot_base_basis.y.dot(Vector3.UP), -1.0, 1.0))
+	head_rake_deg = rad_to_deg(_rake)
 	_front_wheel_base_pos = _front_wheel.position
 	_rear_wheel_base_pos = _rear_wheel.position
 	_trigger_base_transform = _shifter_right_trigger.transform
 	_right_paddle_base_transform = _shifter_right_paddle.transform
 	_left_paddle_base_transform = _shifter_left_paddle.transform
-	update_rig(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+	# Cadence scales with the bound model's tire radius (rest axle height).
+	var front_axle_pos := _pivot_base_pos + _pivot_base_basis * _front_wheel_base_pos
+	wheel_radius = clampf(0.5 * (absf(front_axle_pos.y) + absf(_rear_wheel_base_pos.y)), 0.1, 0.6)
 
 
 ## Stops the pedals and returns the shifter paddles to rest.

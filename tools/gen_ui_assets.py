@@ -107,6 +107,29 @@ def glyph_reset(draw, c, r, ink):
     draw.polygon([tip, b1, b2], fill=ink)
 
 
+def glyph_hand(draw, c, r, ink):
+    """Pointing hand: index finger sticking up, folded fingers and thumb."""
+    # Index finger (raised, upper-left of the palm).
+    fx = c - 0.14 * r
+    draw.rounded_rectangle([fx - 0.085 * r, c - 0.46 * r, fx + 0.085 * r, c + 0.14 * r],
+                           radius=0.085 * r, fill=ink)
+    # Three folded knuckles to the right.
+    for dx, dy in ((0.075, -0.09), (0.215, 0.00), (0.35, 0.11)):
+        draw.rounded_rectangle([c + (dx - 0.08) * r, c + dy * r,
+                                c + (dx + 0.08) * r, c + 0.28 * r],
+                               radius=0.08 * r, fill=ink)
+    # Palm.
+    draw.rounded_rectangle([c - 0.23 * r, c - 0.03 * r, c + 0.43 * r, c + 0.36 * r],
+                           radius=0.14 * r, fill=ink)
+    # Thumb angled out to the left.
+    p0 = (c - 0.14 * r, c + 0.17 * r)
+    p1 = (c - 0.44 * r, c + 0.03 * r)
+    _thick_polyline(draw, [p0, p1], 0.17 * r, ink)
+    for x, y in (p0, p1):
+        rad = 0.085 * r
+        draw.ellipse([x - rad, y - rad, x + rad, y + rad], fill=ink)
+
+
 def glyph_ride(draw, c, r, ink):
     """Simple side-on bicycle: ride it / get off it."""
     w = max(1, int(round(0.085 * r)))
@@ -176,7 +199,7 @@ def build_touch_buttons():
         ("touch_steer_left", 136, lambda d, c, r, ink: glyph_steer(d, c, r, ink, -1), AMBER),
         ("touch_steer_right", 136, lambda d, c, r, ink: glyph_steer(d, c, r, ink, 1), AMBER),
         ("touch_reset", 84, glyph_reset, GLASS),
-        ("touch_interact", 112, glyph_ride, AMBER),
+        ("touch_interact", 112, glyph_hand, AMBER),
         ("touch_shift_up", 96, lambda d, c, r, ink: glyph_shift(d, c, r, ink, 1), AMBER),
         ("touch_shift_down", 96, lambda d, c, r, ink: glyph_shift(d, c, r, ink, -1), AMBER),
     ]
@@ -415,11 +438,32 @@ def build_survival_assets():
         Image.alpha_composite(bg, glyph_img).save(OUT / f"{name}.png")
 
 
+def build_crosshair_assets():
+    """Screen-centre aim dot: white with a subtle dark rim, larger amber while
+    a target is active. 28 x 28 transparent PNG, centred in the texture."""
+    for name, fill, rim, dot_r, rim_r in [
+        ("crosshair_dot", (255, 255, 255, 240), (11, 22, 34, 150), 2.6, 4.1),
+        ("crosshair_dot_active", AMBER + (255,), (11, 22, 34, 175), 4.1, 5.6),
+    ]:
+        size = 28
+        ss = 8
+        img = Image.new("RGBA", (size * ss, size * ss), (0, 0, 0, 0))
+        draw = ImageDraw.Draw(img)
+        c = size * ss / 2.0
+        rr = rim_r * ss
+        draw.ellipse([c - rr, c - rr, c + rr, c + rr], fill=rim)
+        dr = dot_r * ss
+        draw.ellipse([c - dr, c - dr, c + dr, c + dr], fill=fill)
+        img = img.resize((size, size), Image.LANCZOS)
+        img.save(OUT / f"{name}.png")
+
+
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
     build_touch_buttons()
     build_capsules()
     build_survival_assets()
+    build_crosshair_assets()
     for path in sorted(OUT.glob("*.png")):
         print("wrote", path.relative_to(OUT.parent.parent))
 

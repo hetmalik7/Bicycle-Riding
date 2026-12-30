@@ -57,31 +57,31 @@ extends Node3D
 @export var min_height: float = -2.0
 ## Highest allowed terrain height.
 @export var max_height: float = 12.0
-## Amplitude of the large hills.
-@export var hill_amplitude: float = 5.5
+## Amplitude of the large hills (broad, gentle swells).
+@export var hill_amplitude: float = 5.0
 ## Spatial frequency of the large hills.
-@export var hill_frequency: float = 0.018
+@export var hill_frequency: float = 0.014
 ## Amplitude of the gentle rolling hills.
-@export var rolling_amplitude: float = 1.2
+@export var rolling_amplitude: float = 0.45
 ## Spatial frequency of the rolling hills.
-@export var rolling_frequency: float = 0.05
+@export var rolling_frequency: float = 0.032
 ## Amplitude of small surface bumps.
-@export var detail_amplitude: float = 0.12
+@export var detail_amplitude: float = 0.03
 ## Spatial frequency of the small surface bumps.
-@export var detail_frequency: float = 0.11
+@export var detail_frequency: float = 0.08
 
 @export_group("Trails")
 ## Generate the winding mud single-track trail network.
 @export var trails_enabled: bool = true
 ## Spatial frequency of the route noise whose zero contour becomes the trails.
-@export var trail_frequency: float = 0.011
-## Meander amount of the domain warp, in metres.
-@export var trail_warp_amount: float = 14.0
+@export var trail_frequency: float = 0.0085
+## Meander amount of the domain warp, in metres (small = straighter trails).
+@export var trail_warp_amount: float = 3.0
 ## Spatial frequency of the warp noise.
-@export var trail_warp_frequency: float = 0.02
+@export var trail_warp_frequency: float = 0.012
 ## Pulls trails into valleys and lowlands (0 = everywhere equally, larger =
 ## stronger; negative would favour ridgelines and peaks).
-@export var trail_valley_bias: float = 0.72
+@export var trail_valley_bias: float = 1.4
 ## Half width of the carved trail and its mud ribbon, in metres.
 @export var trail_half_width: float = 1.7
 ## Distance over which the carve blends back into the hillside, in metres.
@@ -90,26 +90,26 @@ extends Node3D
 @export var trail_depth: float = 0.5
 
 @export_group("Roads")
-## Generate the winding street-road loop network.
+## Generate the street-road loop network (long, gentle curves).
 @export var roads_enabled: bool = true
 ## Spatial frequency of the road route noise whose zero contour becomes roads.
-@export var road_frequency: float = 0.0072
-## Meander amount of the road domain warp, in metres.
-@export var road_warp_amount: float = 10.0
+@export var road_frequency: float = 0.0046
+## Meander amount of the road domain warp, in metres (small = straighter roads).
+@export var road_warp_amount: float = 2.5
 ## Spatial frequency of the road warp noise.
-@export var road_warp_frequency: float = 0.018
+@export var road_warp_frequency: float = 0.010
 ## Pulls roads toward valleys and lowlands (0 = everywhere equally).
-@export var road_valley_bias: float = 0.35
+@export var road_valley_bias: float = 0.25
 ## Half width of the carved road and its asphalt ribbon, in metres.
 @export var road_half_width: float = 3.0
 ## Distance over which the road grade blends back into the hillside, in metres.
-@export var road_shoulder: float = 12.0
+@export var road_shoulder: float = 16.0
 ## How far the road surface sits below its graded height, in metres.
 @export var road_depth: float = 0.25
 ## Fraction of the large hills kept in the road's graded height (rest cut/fill).
-@export var road_grade_hills: float = 0.35
+@export var road_grade_hills: float = 0.16
 ## Fraction of the rolling hills kept in the road's graded height.
-@export var road_grade_rolling: float = 0.12
+@export var road_grade_rolling: float = 0.04
 ## A street is anchored to pass through the spawn pad; the road field is pulled
 ## toward zero at the origin inside roughly this radius, in metres.
 @export var road_spawn_anchor_radius: float = 28.0
@@ -121,36 +121,54 @@ extends Node3D
 ## the dry causeway height (gentle grade instead of a steep hump), in metres.
 @export var road_stream_ramp: float = 28.0
 
-@export_group("Streams")
-## Generate winding valley-floor streams (carved channel + water surface).
+@export_group("Water")
+## Master switch for all water: separate rivers and isolated ponds.
 @export var streams_enabled: bool = true
-## Spatial frequency of the stream route noise whose zero contour becomes the streams.
-@export var stream_frequency: float = 0.0042
-## Meander amount of the stream domain warp, in metres.
-@export var stream_warp_amount: float = 26.0
-## Spatial frequency of the stream warp noise.
-@export var stream_warp_frequency: float = 0.011
-## Pulls streams onto valley floors (0 = everywhere equally, larger = stronger).
-@export var stream_valley_bias: float = 1.8
-## Spatial frequency of the broad lowland/upland mask that decides where
-## streams are allowed (kept separate from the small hills).
-@export var stream_valley_frequency: float = 0.0035
-## Mean half width of the water channel, in metres (total width about twice).
+## Generate long, gently meandering rivers running across the world.
+@export var rivers_enabled: bool = true
+## Distance between parallel rivers, in metres (spawn sits between two).
+@export var river_spacing: float = 190.0
+## Mean half width of a river channel, in metres (total width about twice).
 @export var stream_half_width: float = 4.1
-## Width variation along the stream, in metres.
+## Gentle width variation along a river, in metres.
 @export var stream_half_width_variation: float = 0.65
 ## Width of the bank blend from channel edge back to open ground, in metres.
 @export var stream_bank_width: float = 7.0
 ## Shallowest water depth, in metres.
-@export var stream_depth_min: float = 0.30
+@export var stream_depth_min: float = 0.35
 ## Deepest water depth, in metres.
-@export var stream_depth_max: float = 0.55
+@export var stream_depth_max: float = 0.60
 ## Height of the bumps on the riverbed, in metres (kept below the water surface).
 @export var stream_bed_bump: float = 0.06
-## Streams detour around the spawn pad within roughly this radius, in metres.
+## Smallest vertical gap from the surrounding main ground down to the water
+## surface, in metres (2 in ~ 0.05 m). The water sits slightly recessed below
+## the bank instead of flush with the terrain.
+@export var water_gap_min: float = 0.05
+## Largest vertical gap from the main ground down to the water surface, in
+## metres (5 in ~ 0.13 m). Each river/pond picks a value in this range.
+@export var water_gap_max: float = 0.13
+## Keep water at least this far from the spawn pad, in metres.
 @export var stream_spawn_clearance: float = 45.0
-## Strength of the field dome that pushes streams around the spawn pad.
-@export var stream_spawn_avoid: float = 3.2
+## Gentle sideways swing of a river centreline, in metres.
+@export var river_meander: float = 12.0
+## Spatial frequency of the river meander (small = long lazy bends).
+@export var river_meander_frequency: float = 0.005
+## Generate separate round ponds scattered between the rivers.
+@export var ponds_enabled: bool = true
+## Grid cell size for pond placement, in metres (one pond chance per cell).
+@export var pond_cell_size: float = 110.0
+## Chance a pond cell has a pond, 0..1.
+@export_range(0.0, 1.0, 0.01) var pond_chance: float = 0.55
+## Smallest pond radius, in metres.
+@export var pond_radius_min: float = 7.0
+## Largest pond radius, in metres.
+@export var pond_radius_max: float = 14.0
+## Shallowest pond depth, in metres.
+@export var pond_depth_min: float = 0.40
+## Deepest pond depth, in metres.
+@export var pond_depth_max: float = 0.60
+## Keep pond centres at least this far from spawn, in metres.
+@export var pond_spawn_clearance: float = 70.0
 
 @export_group("Look")
 ## Grass on low, flatter ground.
@@ -187,14 +205,9 @@ const _N_DETAIL := 2
 const _N_ROUTE := 3
 const _N_WARP_X := 4
 const _N_WARP_Z := 5
-const _N_STREAM_ROUTE := 6
-const _N_STREAM_WARP_X := 7
-const _N_STREAM_WARP_Z := 8
-const _N_STREAM_VARY := 9
-const _N_STREAM_VALLEY := 10
-const _N_ROAD_ROUTE := 11
-const _N_ROAD_WARP_X := 12
-const _N_ROAD_WARP_Z := 13
+const _N_ROAD_ROUTE := 6
+const _N_ROAD_WARP_X := 7
+const _N_ROAD_WARP_Z := 8
 
 ## Seed actually used for the terrain (after resolving 0 = random).
 var active_seed: int = 0
@@ -281,6 +294,29 @@ func normal_at(x: float, z: float) -> Vector3:
 	return Vector3(hl - hr, 2.0 * e, hd - hu).normalized()
 
 
+## Interpolated height of the rendered terrain mesh at world (x, z): the
+## 4 m grid vertex heights (identical to height_at at grid points) sampled on
+## the mesh's own triangles. Pure function of the noise, independent of which
+## chunks happen to be loaded.
+func mesh_height_at(x: float, z: float) -> float:
+	var cell := _cell_size()
+	var fx := x / cell
+	var fz := z / cell
+	var ix := floori(fx)
+	var iz := floori(fz)
+	var tx := fx - float(ix)
+	var tz := fz - float(iz)
+	var x0 := float(ix) * cell
+	var z0 := float(iz) * cell
+	var h00 := height_at(x0, z0)
+	var h10 := height_at(x0 + cell, z0)
+	var h01 := height_at(x0, z0 + cell)
+	var h11 := height_at(x0 + cell, z0 + cell)
+	if tx + tz <= 1.0:
+		return h00 + (h10 - h00) * tx + (h01 - h00) * tz
+	return h11 + (h01 - h11) * (1.0 - tx) + (h10 - h11) * (1.0 - tz)
+
+
 ## Rough distance in metres from (x, z) to the nearest mud-trail centreline
 ## (|route field| / |gradient|). Large when far from any trail.
 func trail_distance(x: float, z: float) -> float:
@@ -326,19 +362,52 @@ func surface_at(x: float, z: float) -> String:
 	return "grass"
 
 
-## Rough distance in metres from (x, z) to the nearest stream centreline
-## (|stream field| / |gradient|). INF when streams are disabled.
+## Distance in metres from (x, z) to the nearest water body: perpendicular
+## distance to a river centreline or radial distance to a pond centre.
+## INF when all water is disabled.
 func stream_distance(x: float, z: float) -> float:
 	if not streams_enabled:
 		return INF
 	return _stream_info(x, z, _hill_smooth_t(x, z, _main_noise), _main_noise).x
 
 
-## Water surface height of the stream at (x, z), in metres.
+## Which water feature is nearest to (x, z): "river", "pond", or "" when
+## all water is disabled.
+func water_kind_at(x: float, z: float) -> String:
+	if not streams_enabled:
+		return ""
+	var best_signed := 1.0e9
+	var kind := ""
+	if rivers_enabled:
+		var r := _river_info(x, z, _main_noise)
+		best_signed = r.x - r.y
+		kind = "river"
+	if ponds_enabled:
+		var p := _pond_info(x, z, _main_noise)
+		if p.x < 1.0e8 and p.x - p.y < best_signed:
+			kind = "pond"
+	return kind
+
+
+## Signed distance in metres from (x, z) to the nearest water shoreline:
+## positive on dry land, negative in the water, INF when water is disabled.
+func shore_distance_at(x: float, z: float) -> float:
+	if not streams_enabled:
+		return INF
+	var s := _stream_info(x, z, _hill_smooth_t(x, z, _main_noise), _main_noise)
+	if s.x >= 1.0e8:
+		return INF
+	return s.x - s.y
+
+
+## Water surface height of the nearest water body at (x, z), in metres.
 func stream_water_level_at(x: float, z: float) -> float:
 	if not streams_enabled:
 		return -INF
-	return _stream_water_level(_hill_smooth_t(x, z, _main_noise), x, z, _main_noise)
+	var s := _stream_info(x, z, _hill_smooth_t(x, z, _main_noise), _main_noise)
+	if s.x >= 1.0e8:
+		return -INF
+	return s.w
 
 
 ## Depth of water (metres) at world position (x, z); 0 on dry ground. The
@@ -777,10 +846,11 @@ func _build_chunk_data(cx: int, cz: int, noise: Array[FastNoiseLite], road_ancho
 	var shape := ConcavePolygonShape3D.new()
 	shape.set_faces(faces)
 
-	# Water surface: a flat-per-vertex sheet at each stream's water level over
-	# the grid cells that touch a stream corridor. The bank terrain rises above
-	# the water level, so the visible waterline is where the sheet meets the
-	# banks. UV.x = water depth (m) for shore fade, UV.y = distance / half width.
+	# Water surface: a sheet at each stream's water level over the grid cells
+	# that touch the channel (inside its lip). The bowl terrain rises through
+	# the water level inside the lip, so the visible waterline is where the
+	# sheet meets the carved bank, a few cm below the surrounding ground.
+	# UV.x = water depth (m) for shore fade, UV.y = distance / half width.
 	var water_verts := PackedVector3Array()
 	var water_uvs := PackedVector2Array()
 	var water_indices := PackedInt32Array()
@@ -797,7 +867,7 @@ func _build_chunk_data(cx: int, cz: int, noise: Array[FastNoiseLite], road_ancho
 					var cxi: int = corner_x[ci]
 					var czi: int = corner_z[ci]
 					var s: Vector4 = sinfo[(czi + PAD) * gside + cxi + PAD]
-					if s.x < s.y + stream_bank_width * 0.9:
+					if s.x < s.y:
 						touches = true
 						break
 				if not touches:
@@ -850,16 +920,10 @@ func _make_noise_set(seed_value: int) -> Array[FastNoiseLite]:
 	var route := _make_noise(seed_value + 307, trail_frequency, 2, 0.5)
 	var warp_x := _make_noise(seed_value + 401, trail_warp_frequency, 1, 0.5)
 	var warp_z := _make_noise(seed_value + 503, trail_warp_frequency, 1, 0.5)
-	var stream_route := _make_noise(seed_value + 601, stream_frequency, 2, 0.5)
-	var stream_wx := _make_noise(seed_value + 701, stream_warp_frequency, 1, 0.5)
-	var stream_wz := _make_noise(seed_value + 809, stream_warp_frequency, 1, 0.5)
-	var stream_vary := _make_noise(seed_value + 907, 0.012, 1, 0.5)
-	var stream_valley := _make_noise(seed_value + 1009, stream_valley_frequency, 1, 0.5)
 	var road_route := _make_noise(seed_value + 1103, road_frequency, 2, 0.5)
 	var road_wx := _make_noise(seed_value + 1201, road_warp_frequency, 1, 0.5)
 	var road_wz := _make_noise(seed_value + 1307, road_warp_frequency, 1, 0.5)
 	return [rolling, hills, detail, route, warp_x, warp_z,
-		stream_route, stream_wx, stream_wz, stream_vary, stream_valley,
 		road_route, road_wx, road_wz]
 
 
@@ -961,64 +1025,154 @@ func _eval_point(x: float, z: float, noise: Array[FastNoiseLite]) -> Vector4:
 	return Vector4(hills_h, rolling_h, detail_h, f)
 
 
-## Broad lowland (0) to upland (1) indicator used to keep streams on valley
-## floors. Deliberately much smoother than the small hills so stream contours
-## do not wrap around every hill.
-func _stream_valley_t(x: float, z: float, noise: Array[FastNoiseLite]) -> float:
-	var t := clampf((noise[_N_STREAM_VALLEY].get_noise_2d(x, z) + 0.25) / 0.75, 0.0, 1.0)
-	return t * t * (3.0 - 2.0 * t)
+## Deterministic 0..1 hash for a grid cell (used for pond placement).
+func _hash01(a: int, b: int, salt: int) -> float:
+	var h: int = (a * 374761393 + b * 668265263 + salt * 1610612741 + active_seed * 1274126177) & 0x7fffffff
+	h = (h ^ (h >> 13)) * 1274126177
+	h = (h ^ (h >> 16)) & 0x7fffffff
+	return float(h & 0xffff) / 65535.0
 
 
-## Stream route field: warped low-frequency noise plus a broad valley bias
-## (streams stay on valley floors and lowlands) and a dome centred on the
-## spawn pad that pushes stream contours around the flat starting area.
-func _stream_field(x: float, z: float, hill_t: float, noise: Array[FastNoiseLite]) -> float:
-	if not streams_enabled:
-		return 10.0
-	var wx := x + noise[_N_STREAM_WARP_X].get_noise_2d(x, z) * stream_warp_amount
-	var wz := z + noise[_N_STREAM_WARP_Z].get_noise_2d(x, z) * stream_warp_amount
-	var f := noise[_N_STREAM_ROUTE].get_noise_2d(wx, wz) + stream_valley_bias * _stream_valley_t(x, z, noise)
-	var r := Vector2(x, z).length()
-	if r < stream_spawn_clearance * 2.0:
-		f += stream_spawn_avoid * exp(-(r * r) / (stream_spawn_clearance * stream_spawn_clearance))
-	return f
+## Vertical gap from the flattened corridor ground down to the water surface
+## (water_gap_min..water_gap_max, about 2-5 inches), derived from the channel
+## half width / pond radius so carving and querying agree without extra data.
+func _water_gap(hw: float, is_pond: bool) -> float:
+	var t := 0.0
+	if is_pond:
+		t = clampf(inverse_lerp(pond_radius_min, pond_radius_max, hw), 0.0, 1.0)
+	else:
+		var lo := stream_half_width - stream_half_width_variation * 0.5
+		var hi := stream_half_width + stream_half_width_variation * 0.5
+		t = clampf(inverse_lerp(lo, hi, hw), 0.0, 1.0)
+	return lerpf(water_gap_min, water_gap_max, t)
 
 
-## Fixed water surface height for the stream at (x, z): the smoothed valley
-## base (no small bumps) so the surface is flat across the channel and only
-## slopes gently along the stream.
-func _stream_water_level(hill_t: float, x: float, z: float, noise: Array[FastNoiseLite]) -> float:
+## Recover the gap for a stream info vector (pond radii are much larger than
+## river half widths, so the two ranges never overlap).
+func _gap_for_stream_width(hw: float) -> float:
+	var is_pond := hw > stream_half_width + stream_half_width_variation + 0.5
+	return _water_gap(hw, is_pond)
+
+
+## Water surface height for a river/pond: the surrounding smooth main ground
+## (hills + rolling, no small detail bumps) at the feature centre lowered by
+## `gap` metres. That keeps the water surface a small natural step
+## (water_gap_min..water_gap_max, about 2-5 inches) below the surrounding ground
+## while staying flat across the channel.
+func _stream_water_level(hill_t: float, x: float, z: float, noise: Array[FastNoiseLite], gap: float) -> float:
 	var hills_h := hill_t * hill_amplitude
 	var rolling_h := noise[_N_ROLLING].get_noise_2d(x, z) * rolling_amplitude
-	return hills_h * 0.8 + rolling_h * 0.5 - 0.15
+	return hills_h + rolling_h - gap
 
 
-## Stream data at (x, z): Vector4(distance to centreline, half width, depth,
-## water level). Distance is INF when streams are disabled.
-func _stream_info(x: float, z: float, hill_t: float, noise: Array[FastNoiseLite]) -> Vector4:
-	if not streams_enabled:
-		return Vector4(INF, 0.0, 0.0, 0.0)
-	var f := _stream_field(x, z, hill_t, noise)
-	const E := 1.0
-	var gx := (_stream_field(x + E, z, _hill_smooth_t(x + E, z, noise), noise)
-		- _stream_field(x - E, z, _hill_smooth_t(x - E, z, noise), noise)) / (2.0 * E)
-	var gz := (_stream_field(x, z + E, _hill_smooth_t(x, z + E, noise), noise)
-		- _stream_field(x, z - E, _hill_smooth_t(x, z - E, noise), noise)) / (2.0 * E)
-	var grad := sqrt(gx * gx + gz * gz)
-	var dist := absf(f) / maxf(grad, 0.0001)
-	var vary := noise[_N_STREAM_VARY].get_noise_2d(x, z)
-	var vary2 := noise[_N_STREAM_VARY].get_noise_2d(x + 137.0, z - 91.0)
-	var hw := stream_half_width + stream_half_width_variation * vary
-	var depth := lerpf(stream_depth_min, stream_depth_max, clampf(0.5 + 0.5 * vary2, 0.01, 0.99))
-	var wl := _stream_water_level(hill_t, x, z, noise)
+## Centreline z of river `k` at world x: parallel rivers spaced by
+## river_spacing, each with its own deterministic long lazy bend.
+func _river_center_z(x: float, k: int) -> float:
+	var p1 := _hash01(k, 0, 31) * TAU
+	var p2 := _hash01(k, 0, 47) * TAU
+	var base := (float(k) + 0.5) * river_spacing
+	return base + river_meander * sin(x * river_meander_frequency + p1) \
+		+ river_meander * 0.35 * sin(x * river_meander_frequency * 2.3 + p2)
+
+
+func _river_center_slope(x: float, k: int) -> float:
+	var p1 := _hash01(k, 0, 31) * TAU
+	var p2 := _hash01(k, 0, 47) * TAU
+	var w := river_meander_frequency
+	return river_meander * w * cos(x * w + p1) \
+		+ river_meander * 0.35 * (w * 2.3) * cos(x * w * 2.3 + p2)
+
+
+## Vector4(dist to river centreline, half width, depth, water level).
+func _river_info(x: float, z: float, noise: Array[FastNoiseLite]) -> Vector4:
+	var k := roundi(z / river_spacing - 0.5)
+	var zc := _river_center_z(x, k)
+	var slope := _river_center_slope(x, k)
+	var dist := absf(z - zc) / sqrt(1.0 + slope * slope)
+	var p1 := _hash01(k, 0, 31)
+	var p2 := _hash01(k, 0, 47)
+	var hw := stream_half_width + stream_half_width_variation * 0.5 * sin(x * 0.021 + p1 * TAU)
+	var depth := lerpf(stream_depth_min, stream_depth_max, 0.5 + 0.5 * sin(x * 0.017 + p2 * TAU))
+	var gap := _water_gap(hw, false)
+	var wl := _stream_water_level(_hill_smooth_t(x, zc, noise), x, zc, noise, gap)
 	return Vector4(dist, hw, depth, wl)
 
 
+## Vector4(dist to pond centre scaled by its organic shape, radius, depth,
+## water level) for the nearest pond cell, or INF when there is no pond nearby.
+func _pond_info(x: float, z: float, noise: Array[FastNoiseLite]) -> Vector4:
+	var cell_size := maxf(pond_cell_size, 20.0)
+	var cx := floori(x / cell_size)
+	var cz := floori(z / cell_size)
+	var best := Vector4(1.0e9, 0.0, 0.0, 0.0)
+	var best_signed := 1.0e9
+	for dz in range(-1, 2):
+		for dx in range(-1, 2):
+			var gx := cx + dx
+			var gz := cz + dz
+			if _hash01(gx, gz, 3) > pond_chance:
+				continue
+			var px := (float(gx) + 0.2 + 0.6 * _hash01(gx, gz, 5)) * cell_size
+			var pz := (float(gz) + 0.2 + 0.6 * _hash01(gx, gz, 7)) * cell_size
+			var radius := lerpf(pond_radius_min, pond_radius_max, _hash01(gx, gz, 9))
+			if Vector2(px, pz).length() < pond_spawn_clearance + radius:
+				continue
+			if rivers_enabled:
+				# Keep ponds separate from rivers (no merging into one blob).
+				var rk := roundi(pz / river_spacing - 0.5)
+				var rz := _river_center_z(px, rk)
+				var rslope := _river_center_slope(px, rk)
+				var rd := absf(pz - rz) / sqrt(1.0 + rslope * rslope)
+				if rd < radius + stream_half_width + stream_half_width_variation + stream_bank_width + 4.0:
+					continue
+			var ddx := x - px
+			var ddz := z - pz
+			var rr := sqrt(ddx * ddx + ddz * ddz)
+			if rr > radius * 1.16 + stream_bank_width + 1.0:
+				continue
+			var theta := atan2(ddz, ddx)
+			var phase := _hash01(gx, gz, 11) * TAU
+			var shape := 1.0 + 0.10 * sin(3.0 * theta + phase) + 0.06 * sin(5.0 * theta + phase * 2.3)
+			var dist := rr / shape
+			var signed := dist - radius
+			if signed < best_signed:
+				var depth := lerpf(pond_depth_min, pond_depth_max, _hash01(gx, gz, 13))
+				var pcenter_hill := _hill_smooth_t(px, pz, noise)
+				var gap := _water_gap(radius, true)
+				var wl := _stream_water_level(pcenter_hill, px, pz, noise, gap)
+				best = Vector4(dist, radius, depth, wl)
+				best_signed = signed
+	return best
+
+
+## Water feature data at (x, z): Vector4(distance to feature, half width /
+## radius, depth, water level). Picks the nearest pond or river (smallest
+## distance to its shoreline). Distance is INF when all water is disabled.
+func _stream_info(x: float, z: float, hill_t: float, noise: Array[FastNoiseLite]) -> Vector4:
+	if not streams_enabled:
+		return Vector4(INF, 0.0, 0.0, 0.0)
+	var best := Vector4(1.0e9, 0.0, 0.0, 0.0)
+	var best_signed := 1.0e9
+	if rivers_enabled:
+		var r := _river_info(x, z, noise)
+		best = r
+		best_signed = r.x - r.y
+	if ponds_enabled:
+		var p := _pond_info(x, z, noise)
+		if p.x < 1.0e8:
+			var ps := p.x - p.y
+			if ps < best_signed:
+				best = p
+				best_signed = ps
+	return best
+
+
 ## Applies the stream channel profile on top of an already trail-carved height
-## `h` (with `h_raw` the height before the trail carve and `detail` the small
-## bump noise). Inside the half width the ground drops to a bumpy riverbed
-## below the water level; the bank then blends back up to the surrounding
-## ground, never lower than a small margin above the water at its outer edge.
+## `h` (with `detail` the small bump noise). The corridor ground is the
+## feature's smooth surrounding level (`wl + gap`). Inside the half width the
+## bowl drops from that lip down to the bumpy riverbed below the water surface,
+## so the waterline sits a small natural gap below the surrounding ground. The
+## bank then blends back out to the natural terrain over stream_bank_width.
 func _carve_stream(h: float, h_raw: float, detail: float, s: Vector4) -> float:
 	if not streams_enabled:
 		return h
@@ -1028,16 +1182,23 @@ func _carve_stream(h: float, h_raw: float, detail: float, s: Vector4) -> float:
 		return h
 	var depth: float = s.z
 	var wl: float = s.w
-	var bed := wl - depth
+	var gap := _gap_for_stream_width(hw)
+	var lip := wl + gap
 	var norm_detail := detail / maxf(detail_amplitude, 0.001)
 	var bump := norm_detail * stream_bed_bump
 	if dist <= hw:
-		# Bumps fade toward the channel edge so the waterline stays clean.
-		return bed + bump * (0.35 + 0.65 * (1.0 - smoothstep(0.0, hw, dist)))
+		# Bowl: deepest in the middle, rising to the corridor lip at the
+		# channel edge. Water (at wl) crosses the slope inside the lip, so the
+		# visible bank is a small recessed step below the surrounding ground.
+		var dfrac := clampf(dist / maxf(hw, 0.01), 0.0, 1.0)
+		var recess := dfrac * dfrac
+		return wl - depth * (1.0 - recess) + gap * recess + bump * (1.0 - dfrac)
 	var t := (dist - hw) / stream_bank_width
 	var ts := t * t * (3.0 - 2.0 * t)
-	var outer := maxf(h, wl + 0.35)
-	return lerpf(bed + bump * 0.35, outer, ts)
+	# Blend from the flat corridor lip to natural ground, never dipping below
+	# the water surface while inside the bank blend.
+	var outer := maxf(h, wl + 0.01)
+	return lerpf(lip, outer, ts)
 
 
 func _trail_distance_noise(x: float, z: float, noise: Array[FastNoiseLite]) -> float:

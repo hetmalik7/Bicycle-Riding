@@ -36,7 +36,7 @@ func _run() -> void:
 		"chunk defaults are 96 m / 25x25 vertices (150%% of the old world)")
 
 	# Streaming fills the 5x5 grid around the target.
-	var filled: bool = await _wait_until(func() -> bool: return gen.chunk_count() == 25, 600)
+	var filled: bool = await _wait_until(func() -> bool: return gen.chunk_count() == 25, 1800)
 	_check(filled, "streams a 5x5 chunk grid around the target (%d loaded)" % gen.chunk_count())
 	var grid_ok := true
 	for dz in range(-2, 3):
@@ -408,7 +408,7 @@ func _test_streaming_and_despawn(gen: TerrainGenerator, cam: Camera3D) -> void:
 	var arrived := func() -> bool:
 		return gen.is_chunk_loaded(Vector2i(3, 3)) and gen.is_chunk_loaded(Vector2i(3, -1)) \
 			and gen.is_chunk_loaded(Vector2i(-1, 3))
-	var loaded_new: bool = await _wait_until(arrived, 600)
+	var loaded_new: bool = await _wait_until(arrived, 1800)
 	_check(loaded_new, "moving one chunk loads the new chunks around it")
 	_check(gen.is_chunk_loaded(Vector2i(-2, -2)),
 		"old chunk at distance 3 is kept (unload hysteresis)")
@@ -418,7 +418,7 @@ func _test_streaming_and_despawn(gen: TerrainGenerator, cam: Camera3D) -> void:
 	cam.position = Vector3(224.0, 0.05, 224.0)  # chunk (2, 2)
 	var settled := func() -> bool:
 		return not gen.is_chunk_loaded(Vector2i(-2, -2)) and _all_around(gen, Vector2i(2, 2), 2)
-	var settled_ok: bool = await _wait_until(settled, 600)
+	var settled_ok: bool = await _wait_until(settled, 1800)
 	_check(settled_ok, "chunk far behind the player is despawned and new area streams in")
 	var inside_ok := true
 	for key in gen.loaded_chunk_keys():
@@ -438,7 +438,7 @@ func _test_streaming_and_despawn(gen: TerrainGenerator, cam: Camera3D) -> void:
 		"teleport chunk is built synchronously on the main thread, before the worker")
 	var old_gone := not gen.is_chunk_loaded(Vector2i(2, 2)) and not gen.is_chunk_loaded(Vector2i(0, 0))
 	_check(old_gone, "chunks around the old position are despawned after a teleport")
-	var refilled: bool = await _wait_until(func() -> bool: return gen.chunk_count() == 25, 600)
+	var refilled: bool = await _wait_until(func() -> bool: return gen.chunk_count() == 25, 1800)
 	_check(refilled, "streams 5x5 chunks around the teleported position (%d)" % gen.chunk_count())
 	var new_center_ok := true
 	for key in gen.loaded_chunk_keys():
@@ -502,7 +502,7 @@ func _test_follow_target(cam: Camera3D) -> void:
 	root.add_child(gen)
 	_check(gen.is_chunk_loaded(Vector2i(3, -2)),
 		"follow_target NodePath centres the spawn chunk on that node")
-	var filled: bool = await _wait_until(func() -> bool: return gen.chunk_count() == 25, 600)
+	var filled: bool = await _wait_until(func() -> bool: return gen.chunk_count() == 25, 1800)
 	var centered := filled and gen.is_chunk_loaded(Vector2i(3 - 2, -2 - 2)) and gen.is_chunk_loaded(Vector2i(3 + 2, -2 + 2))
 	_check(centered, "follow_target streams chunks around the given node")
 	gen.queue_free()

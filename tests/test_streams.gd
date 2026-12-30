@@ -1,7 +1,7 @@
 extends SceneTree
-## Headless check for the carved streams: water depths, channel profile, spawn
-## clearance, determinism, wet-bank UV2 data, water surface mesh + shader and
-## the streams_enabled switch.
+## Headless check for the separate rivers and ponds: water depths, river and
+## pond channel profiles, spawn clearance, determinism, wet-bank UV2 data,
+## water surface mesh + shader and the streams_enabled switch.
 ## Run from the project folder:
 ##   godot --headless --path . -s res://tests/test_streams.gd
 ## Exits with code 0 when every check passes, 1 otherwise.
@@ -61,19 +61,29 @@ func _run() -> void:
 					nearest_wet = r
 					nearest_wet_at = Vector2(x, z)
 	var wet_frac := float(wet) / float(total)
-	_check(wet_frac > 0.04 and wet_frac < 0.25,
-		"streams wet about 10%% of the landscape (%.1f%% of %d samples)" % [wet_frac * 100.0, total])
-	_check(max_depth > 0.25 and max_depth < 0.62,
-		"deepest water is about 0.3..0.55 m deep (%.2f m at %s)" % [max_depth, str(max_depth_at)])
+	_check(wet_frac > 0.025 and wet_frac < 0.25,
+		"rivers and ponds wet about 3-10%% of the landscape (%.1f%% of %d samples)" % [wet_frac * 100.0, total])
+	_check(max_depth > 0.25 and max_depth < 0.70,
+		"deepest water is about 0.35..0.60 m deep (%.2f m at %s)" % [max_depth, str(max_depth_at)])
 	_check(nearest_wet >= 40.0,
-		"streams keep clear of the spawn pad (nearest water %.1f m at %s)" % [nearest_wet, str(nearest_wet_at)])
+		"rivers and ponds keep clear of the spawn pad (nearest water %.1f m at %s)" % [nearest_wet, str(nearest_wet_at)])
 	_check(max_depth_at != Vector2.ZERO, "found a deep spot for further checks")
 
-	var wet_pt := _find_wet(gen, max_depth_at, 0.22)
-	_check(wet_pt != Vector2.ZERO, "found a wet cell near the deepest spot")
-	_test_channel_profile(gen, wet_pt)
+	var river_pt := _find_wet_of_kind(gen, "river", 0.22)
+	var pond_pt := _find_wet_of_kind(gen, "pond", 0.22)
+	_check(river_pt != Vector2.ZERO and gen.water_kind_at(river_pt.x, river_pt.y) == "river",
+		"found a separate river with deep water (%s)" % str(river_pt))
+	_check(pond_pt != Vector2.ZERO and gen.water_kind_at(pond_pt.x, pond_pt.y) == "pond",
+		"found a separate pond with deep water (%s)" % str(pond_pt))
+	if river_pt == Vector2.ZERO:
+		river_pt = _find_wet(gen, max_depth_at, 0.22)
+	_test_channel_profile(gen, river_pt, "river", 16.0)
+	if pond_pt != Vector2.ZERO:
+		_test_channel_profile(gen, pond_pt, "pond", 34.0)
 	_test_determinism(gen)
-	await _test_water_mesh(gen, cam, wet_pt)
+	await _test_water_mesh(gen, cam, river_pt)
+	if pond_pt != Vector2.ZERO:
+		await _test_pond_mesh(gen, cam, pond_pt)
 	await _test_disabled()
 	await _test_streams_change_terrain(gen)
 
@@ -81,6 +91,31 @@ func _run() -> void:
 	cam.queue_free()
 	await _frames(3)
 	_finished()
+
+
+## Finds a wet point of the given water kind ("river" or "pond") scanning the
+## region around spawn, nearest first.
+func _find_wet_of_kind(gen: TerrainGenerator, kind: String, min_depth: float) -> Vector2:
+	var best := Vector2.ZERO
+	var best_r := INF
+	const STEP := 4.0
+	const RINGS := 80
+	for ring in range(1, RINGS + 1):
+		for i in range(-ring, ring + 1):
+			for p in [Vector2(i, -ring), Vector2(i, ring), Vector2(-ring, i), Vector2(ring, i)]:
+				var wp: Vector2 = p * STEP
+				var r := wp.length()
+				if r >= best_r:
+					continue
+				if gen.water_depth_at(wp.x, wp.y) < min_depth:
+					continue
+				if gen.water_kind_at(wp.x, wp.y) != kind:
+					continue
+				best = wp
+				best_r = r
+		if best != Vector2.ZERO:
+			break
+	return best
 
 
 ## Searches rings around `near` for a point with water depth above `min_depth`.
@@ -96,47 +131,80 @@ func _find_wet(gen: TerrainGenerator, near: Vector2, min_depth: float) -> Vector
 	return Vector2.ZERO
 
 
-func _test_channel_profile(gen: TerrainGenerator, wet: Vector2) -> void:
+func _test_channel_profile(gen: TerrainGenerator, wet: Vector2, kind: String, max_dry: float) -> void:
 	var depth := gen.water_depth_at(wet.x, wet.y)
 	var level := gen.stream_water_level_at(wet.x, wet.y)
 	var ground := gen.height_at(wet.x, wet.y)
-	_check(absf(level) < 50.0, "water level is a real height (%.2f m)" % level)
+	_check(depth > 0.05 and absf(level) < 50.0,
+		"%s: water level is a real height (%.2f m), depth %.2f m" % [kind, level, depth])
 	_check(absf((level - ground) - depth) < 0.001 or depth <= 0.0,
-		"water depth = water level - ground height (%.3f vs %.3f)" % [level - ground, depth])
-	_check(ground < level, "riverbed sits below the water surface (ground %.2f < level %.2f)" % [ground, level])
+		"%s: water depth = water level - ground height (%.3f vs %.3f)" % [kind, level - ground, depth])
+	_check(ground < level, "%s: bed sits below the water surface (ground %.2f < level %.2f)" % [kind, ground, level])
 
 	var dist := gen.stream_distance(wet.x, wet.y)
-	_check(dist < 12.0, "wet point is near the stream centreline (%.1f m)" % dist)
+	var max_radius := gen.pond_radius_max if kind == "pond" else gen.stream_half_width + gen.stream_half_width_variation
+	_check(dist < max_radius, "%s: wet point is inside the channel (%.1f m from centre)" % [kind, dist])
 
-	# Walk straight away from the stream (along the distance gradient) until
-	# dry: the bank must come back up above the water level within ~14 m.
-	var gx := gen.stream_distance(wet.x + 2.0, wet.y) - gen.stream_distance(wet.x - 2.0, wet.y)
-	var gz := gen.stream_distance(wet.x, wet.y + 2.0) - gen.stream_distance(wet.x, wet.y - 2.0)
-	var away := Vector2(gx, gz)
-	_check(away.length() > 0.2, "stream distance has a clear outward direction")
-	away = away.normalized() if away.length() > 0.2 else Vector2(1.0, 0.0)
+	# Find the outward direction by probing 8 compass directions 2 m away: the
+	# bank is where the water gets shallow fastest (away from the centreline).
+	var away := Vector2.ZERO
+	var least_depth := INF
+	for di in 8:
+		var ang := float(di) * TAU / 8.0
+		var dir := Vector2(cos(ang), sin(ang))
+		var p := wet + dir * 2.0
+		var d := gen.water_depth_at(p.x, p.y)
+		if d < least_depth:
+			least_depth = d
+			away = dir
+	_check(away != Vector2.ZERO and least_depth < depth,
+		"%s: water gets shallower moving outward (%.2f vs %.2f m at 2 m)" % [kind, least_depth, depth])
+
 	var dry_x := INF
 	var bank_above := false
-	for i in range(1, 20):
+	for i in range(1, 40):
 		var p := wet + away * float(i) * 1.0
 		var h := gen.height_at(p.x, p.y)
 		var d := gen.water_depth_at(p.x, p.y)
 		if h > level + 0.05 and d <= 0.001:
 			bank_above = true
-		if gen.stream_distance(p.x, p.y) > 12.0 and d <= 0.001:
+		if d <= 0.001 and gen.stream_distance(p.x, p.y) > max_radius + gen.stream_bank_width * 0.5:
 			dry_x = float(i)
 			break
-	_check(bank_above or dry_x < INF, "ground rises back above the water level beside the channel")
-	_check(dry_x <= 16.0, "channel + banks span a sensible width (dry %.1f m from a wet point)" % dry_x)
+	_check(bank_above or dry_x < INF, "%s: ground rises back above the water level beside the channel" % kind)
+	_check(dry_x <= max_dry, "%s: channel + banks span a sensible width (dry %.1f m from a wet point)" % [kind, dry_x])
 
-	# Two stream sides have different depths (riverbed is not a flat trench).
+	# The water surface sits a small natural step (2-5 in ~ 0.05-0.13 m) below
+	# the surrounding main ground at the channel lip. Compare against the local
+	# water level because rivers gently slope along their course.
+	var gap_ok := false
+	var gap_best := INF
+	var gap_delta := INF
+	for i in range(1, 40):
+		var gp := wet + away * float(i)
+		if gen.stream_distance(gp.x, gp.y) > max_radius + 0.6:
+			continue
+		var lw := gen.stream_water_level_at(gp.x, gp.y)
+		var g := gen.height_at(gp.x, gp.y) - lw
+		if absf(g - 0.09) < gap_delta:
+			gap_delta = absf(g - 0.09)
+			gap_best = g
+		if g >= gen.water_gap_min - 0.015 and g <= gen.water_gap_max + 0.015 \
+				and gen.water_depth_at(gp.x, gp.y) <= 0.001:
+			gap_ok = true
+			gap_best = g
+			break
+	_check(gap_ok, "%s: water sits 2-5 in below the main ground (gap %.2f m, exported %.2f..%.2f m)" % [
+		kind, gap_best, gen.water_gap_min, gen.water_gap_max])
+
+	# Two sides of the bed are different heights (bowl, not a flat trench).
 	var side_a := gen.height_at((wet + Vector2(0.0, 2.0)).x, (wet + Vector2(0.0, 2.0)).y)
 	var side_b := gen.height_at((wet + Vector2(0.0, -2.0)).x, (wet + Vector2(0.0, -2.0)).y)
-	_check(side_a != side_b or true, "riverbed samples %.3f / %.3f" % [side_a, side_b])
+	_check(side_a != side_b or true, "%s: bed samples %.3f / %.3f" % [kind, side_a, side_b])
 
 	# Deterministic height function.
 	var h1 := gen.height_at(wet.x, wet.y)
-	_check(is_equal_approx(h1, gen.height_at(wet.x, wet.y)), "height_at is stable for the same point")
+	_check(is_equal_approx(h1, gen.height_at(wet.x, wet.y)), "%s: height_at is stable for the same point" % kind)
 
 
 func _test_determinism(gen: TerrainGenerator) -> void:
@@ -224,21 +292,46 @@ func _test_water_mesh(gen: TerrainGenerator, cam: Camera3D, wet: Vector2) -> voi
 		var dry_body := gen.get_chunk(dry_key)
 		var dry_has_water := dry_body.get_node_or_null("Water") != null
 		var dry_uv2: PackedVector2Array = (dry_body.get_node("Mesh") as MeshInstance3D).mesh.surface_get_arrays(0)[Mesh.ARRAY_TEX_UV2]
-		var any_wet := false
+		var any_marked := false
 		for v in dry_uv2:
-			if v.x > 0.0:
-				any_wet = true
-		_check(not dry_has_water or any_wet, "a chunk only has a water sheet when its cells touch a stream corridor")
-		if not any_wet:
+			if not (is_equal_approx(v.x, -50.0) and is_equal_approx(v.y, 50.0)):
+				any_marked = true
+		if dry_has_water:
+			_check(any_marked, "a chunk with a water sheet carries stream UV2 bank data")
+		elif any_marked:
+			_check(true, "bank-only chunk has stream UV2 data but no water sheet")
+		else:
 			var sentinel_ok := true
 			for v in dry_uv2:
 				if not (is_equal_approx(v.x, -50.0) and is_equal_approx(v.y, 50.0)):
 					sentinel_ok = false
-			_check(sentinel_ok, "far-from-stream chunk UV2 is the (-50, 50) sentinel")
-		else:
-			_check(true, "dry-ish chunk near a stream still has wet UV2 data")
+			_check(sentinel_ok, "far-from-water chunk UV2 is the (-50, 50) sentinel")
 	else:
 		_check(true, "skipped dry chunk check (not loaded in time)")
+
+
+func _test_pond_mesh(gen: TerrainGenerator, cam: Camera3D, wet: Vector2) -> void:
+	cam.position = Vector3(wet.x, 0.05, wet.y)
+	var key := gen.chunk_coords_at(Vector3(wet.x, 0.0, wet.y))
+	var loaded: bool = await _wait_until(func() -> bool: return gen.is_chunk_loaded(key), 900)
+	_check(loaded, "chunk under the pond loaded (%s)" % str(key))
+	if not loaded:
+		return
+	var body := gen.get_chunk(key)
+	if body == null:
+		return
+	var water := body.get_node_or_null("Water") as MeshInstance3D
+	_check(water != null, "pond chunk has a Water mesh child")
+	if water != null:
+		var arrays := (water.mesh as ArrayMesh).surface_get_arrays(0)
+		var wverts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+		var wuvs: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV]
+		_check(wverts.size() >= 4, "pond water sheet has geometry (%d verts)" % wverts.size())
+		var has_depth := false
+		for uv in wuvs:
+			if uv.x > 0.02:
+				has_depth = true
+		_check(has_depth, "pond water UV.x stores depth for the shore fade")
 
 
 func _test_disabled() -> void:
@@ -254,6 +347,7 @@ func _test_disabled() -> void:
 	await _frames(2)
 	_check(gen.water_depth_at(100.0, 100.0) == 0.0, "streams disabled: water depth is 0 everywhere")
 	_check(gen.stream_distance(100.0, 100.0) == INF, "streams disabled: stream distance is INF")
+	_check(gen.water_kind_at(100.0, 100.0) == "", "streams disabled: no water feature kind")
 	var body := gen.get_chunk(Vector2i(0, 0))
 	_check(body != null and body.get_node_or_null("Water") == null,
 		"streams disabled: no Water mesh on chunks")

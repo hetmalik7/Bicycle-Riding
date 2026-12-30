@@ -97,7 +97,7 @@ func _refresh() -> void:
 func _update_fill_state() -> void:
 	var can_fill := _player != null and _player.can_fill_bottle()
 	_fill.disabled = not can_fill
-	_fill_hint.text = "Go to a stream" if not can_fill else "At a stream"
+	_fill_hint.text = "Aim at a stream" if not can_fill else "At a stream"
 
 
 func _on_eat() -> void:

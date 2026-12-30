@@ -1,6 +1,7 @@
 class_name Bike
 extends RigidBody3D
-## Single RigidBody3D bicycle: raycast suspension, 7-speed drivetrain, PD lean,
+## Single RigidBody3D bicycle: sphere-cast/raycast suspension, 7-speed
+## drivetrain with stroke pulses, lean-first carving, PD lean, combined-slip
 ## Coulomb tire forces. All physics runs in _integrate_forces().
 
 signal hard_impact(impact_speed: float)
@@ -14,24 +15,45 @@ signal surface_changed(type: String)
 @export var ground_collision_mask: int = 1
 @export var min_ground_normal_y: float = 0.25
 @export var ray_extra_length: float = 0.25
+@export var use_sphere_cast: bool = true
+@export var cast_sphere_radius: float = 0.14
 
 @export_group("Mass & Suspension")
 @export var bike_mass: float = 85.0
 @export var custom_com_local: Vector3 = Vector3(0.0, 0.55, 0.05)
 @export var front_spring_stiffness: float = 6500.0
 @export var rear_spring_stiffness: float = 7200.0
-@export var front_damper: float = 800.0
-@export var rear_damper: float = 850.0
+@export var front_damper: float = 500.0
+@export var rear_damper: float = 600.0
 @export var max_bump_force: float = 6000.0
 @export var normal_up_blend: float = 0.2
-@export var tire_force_height_blend: float = 0.7
+@export var tire_force_height_blend: float = 0.35
 @export var ground_gravity: float = 9.8
 
 @export_group("Steering & Lean")
 @export var max_steer_low_speed_deg: float = 36.0
 @export var steer_input_rate: float = 6.5
+@export_range(0.0, 0.3, 0.01) var steer_deadzone: float = 0.06
+@export_range(1.0, 3.0, 0.05) var steer_expo: float = 1.8
+@export var counter_steer_enabled: bool = true
+## Braking fades the steering carve by this fraction so braking in a turn
+## scrubs speed gently instead of cranking the bike tighter into the corner.
+## Kept moderate (0.35) so the front brake still steers through a corner
+## instead of standing the bike up and plowing straight.
+@export_range(0.0, 1.0, 0.01) var brake_turn_damp: float = 0.35
+## Braking fades the visual lean only this much: the bike stays leaned through
+## the corner instead of standing straight up under the brakes.
+@export_range(0.0, 1.0, 0.01) var brake_lean_fade: float = 0.18
 @export var max_lean_deg: float = 35.0
-@export var lean_response: float = 8.0
+## Tire grip at which the full `max_lean_deg` cornering lean is allowed. Below
+## this grip (e.g. mud) the cornering lean and steering geometry scale down so
+## the bike turns a little wider instead of asking for more sideways grip than
+## the surface can give (which caused high-speed slides and speed scrub).
+@export var grip_lean_ref: float = 0.90
+## Lowest fraction of `max_lean_deg` left on a very slippery surface.
+@export var min_grip_lean_scale: float = 0.45
+## Lean-in/out rate (1/s); 2.0 reaches ~95 % of full lean in ~1.5 s.
+@export var lean_response: float = 2.0
 @export var lean_stiffness: float = 3500.0
 @export var lean_damping: float = 400.0
 @export var max_lean_torque: float = 2500.0
@@ -42,8 +64,12 @@ signal surface_changed(type: String)
 @export var mu_long: float = 1.35
 @export var tire_pressure_factor: float = 1.0
 @export var grip_response: float = 0.7
-@export var max_brake_force: float = 680.0
-@export var front_brake_bias: float = 0.65
+@export var max_brake_force: float = 500.0
+@export var front_brake_bias: float = 0.6
+## Fraction of lateral tire grip kept even under full brake lock. Prevents the
+## rear tire from losing all side grip and snapping sideways while braking in
+## a corner (0 = pure friction circle, 1 = braking never reduces side grip).
+@export_range(0.0, 1.0, 0.01) var brake_lateral_grip_floor: float = 0.72
 @export var rolling_resistance_n: float = 14.0
 @export var aero_drag: float = 0.22
 @export var max_reverse_speed: float = 2.0
@@ -59,6 +85,22 @@ signal surface_changed(type: String)
 @export var gear_ratios: PackedFloat32Array = PackedFloat32Array([0.65, 0.95, 1.35, 1.85, 2.5, 3.25, 4.2])
 @export var default_gear_index: int = 3
 @export var max_forward_speed: float = 15.5
+@export_range(0.0, 0.5, 0.01) var pedal_pulse_amp: float = 0.24
+
+@export_group("Air & Landing")
+## How quickly the steering centres while both wheels are off the ground (1/s).
+@export var air_steer_rate: float = 14.0
+## How strongly yaw spin is damped while airborne (1/s); holding turn over a
+## jump no longer rotates the bike in the air.
+@export var air_yaw_damping: float = 4.0
+## Fraction of sideways velocity removed the instant the bike touches down.
+@export_range(0.0, 1.0, 0.01) var landing_slide_cancel: float = 0.80
+## Seconds of extra landing grip after touchdown while holding a turn.
+@export var landing_assist_time: float = 0.35
+## Per-second scrub of remaining sideways velocity during landing assist (1/s).
+@export var landing_slide_response: float = 12.0
+## Per-second damping of yaw spin during landing assist (1/s).
+@export var landing_yaw_response: float = 9.0
 
 @export_group("Impact & Surface")
 @export var hard_impact_delta_v: float = 4.5
@@ -73,6 +115,22 @@ signal surface_changed(type: String)
 @export var max_look_pitch: float = 0.95
 @export var dismount_max_speed: float = 1.5
 
+@export_group("Chase Camera")
+## Start each ride in the third-person chase view (toggle with C / CAM).
+@export var chase_camera_default: bool = true
+## Distance the chase camera trails behind the bike's look point, in metres.
+@export var chase_distance: float = 3.8
+## Height of the chase camera above the bike's origin, in metres.
+@export var chase_height: float = 1.75
+## Height of the point the chase camera looks at above the bike, in metres.
+@export var chase_look_height: float = 0.95
+## Chase camera position smoothing rate (1/s); lower trails farther behind.
+@export var chase_position_response: float = 5.0
+## Chase camera look-point smoothing rate (1/s).
+@export var chase_look_response: float = 8.0
+## Gap kept to terrain when the camera-to-bike ray hits a hill, in metres.
+@export var chase_collision_margin: float = 0.28
+
 @export_group("Water")
 @export_range(0.05, 1.0, 0.01) var water_top_speed_factor: float = 0.38
 @export_range(0.05, 1.0, 0.01) var water_force_factor: float = 0.6
@@ -85,11 +143,12 @@ signal surface_changed(type: String)
 ## Rolling-resistance multiplier on a street.
 @export var road_rolling_factor: float = 0.4
 ## Tire grip multiplier in mud (slippery).
-@export var mud_grip: float = 0.62
+@export var mud_grip: float = 0.74
 ## Rolling-resistance multiplier in mud (draggy).
 @export var mud_rolling_factor: float = 2.2
-## Extra speed-proportional drag in mud (1/s).
-@export var mud_drag: float = 0.6
+## Extra speed-proportional drag in mud (1/s); 0.6 drained over half the speed
+## per second at high speed, so mud now only drags gently.
+@export var mud_drag: float = 0.08
 
 @export_group("Damage")
 @export_range(0.05, 1.0, 0.01) var worn_chain_force_factor: float = 0.45
@@ -97,10 +156,13 @@ signal surface_changed(type: String)
 @onready var visual_pivot: Node3D = $VisualPivot
 @onready var _rig: BikeRig = $VisualPivot/Rig
 @onready var _rider_camera: Camera3D = $VisualPivot/RiderCamera
+@onready var _chase_camera: Camera3D = $ChaseCamera
 
 var engine_force: float = 0.0
 var brake: float = 0.0
 var pedal_blocked: bool = false
+## Active bike model / handling preset id (see BikeVariants).
+var variant_id: String = BikeVariants.DEFAULT
 var wheel_front_factor: float = 1.0
 var wheel_rear_factor: float = 1.0
 var chain_force_factor: float = 1.0
@@ -121,6 +183,8 @@ var pitch_angle_rad: float = 0.0
 var _front_mount: Node3D
 var _rear_mount: Node3D
 var _ray_query: PhysicsRayQueryParameters3D
+var _sphere_shape: SphereShape3D
+var _shape_query: PhysicsShapeQueryParameters3D
 var _terrain: TerrainGenerator = null
 ## Terrain surface lookups cached per 1 m cell so both wheels share one query.
 var _surface_cache: Dictionary = {}
@@ -151,16 +215,42 @@ var _applied_brake: float = 0.0
 var _use_external_inputs: bool = false
 var _ext_steer: float = 0.0
 var _ext_throttle: float = 0.0
-var _ext_brake: float = 0.0
+var _ext_brake_front: float = 0.0
+var _ext_brake_rear: float = 0.0
+var _front_brake_applied: float = 0.0
+var _rear_brake_applied: float = 0.0
+
+var _chase_view: bool = false
+var _chase_pos: Vector3 = Vector3.ZERO
+var _chase_look: Vector3 = Vector3.ZERO
+var _chase_initialized: bool = false
+var _chase_needs_snap: bool = true
+
+var _crank_angle_rad: float = 0.0
+var _front_comp_vel: float = 0.0
+var _rear_lat_slip: float = 0.0
+var _pedal_pulse_value: float = 1.0
+var _rear_drive_force: float = 0.0
+var _counter_steer_timer: float = 0.0
+var _counter_steer_sign: float = 0.0
+var _prev_curved_input: float = 0.0
+## Speed at brake onset; steering geometry holds this while braking so slowing
+## down does not make the low-speed steer cap grow and snap the bike around.
+var _brake_speed_hold: float = 0.0
 
 var _any_grounded_prev: bool = false
 var _air_time: float = 0.0
+var _landing_assist_timer: float = 0.0
 var _impact_cd_timer: float = 0.0
 var _surface_initialized: bool = false
 var _pending_reset: bool = false
 var _pending_reset_transform: Transform3D = Transform3D.IDENTITY
 
 const TAU: float = 6.28318530718
+const COUNTER_STEER_DEG: float = 2.5
+const COUNTER_STEER_TIME: float = 0.10
+const LEAN_BLEND_LOW_SPEED: float = 1.0
+const LEAN_BLEND_HIGH_SPEED: float = 3.0
 
 
 func _ready() -> void:
@@ -195,11 +285,20 @@ func _ready() -> void:
 	_ray_query.hit_from_inside = false
 	_ray_query.hit_back_faces = false
 
+	_sphere_shape = SphereShape3D.new()
+	_sphere_shape.radius = cast_sphere_radius
+	_shape_query = PhysicsShapeQueryParameters3D.new()
+	_shape_query.shape = _sphere_shape
+	_shape_query.exclude = [get_rid()]
+	_shape_query.collision_mask = ground_collision_mask
+
 	_terrain = get_tree().get_first_node_in_group("terrain_generator") as TerrainGenerator
 	_gear_index = clampi(default_gear_index, 0, gear_max_speeds.size() - 1)
 	if _rig != null:
 		_rig.gear_ratios = gear_ratios
+		_apply_model_geometry()
 	_base_pitch = _rider_camera.rotation.x
+	_chase_camera.top_level = true
 	park()
 
 
@@ -210,14 +309,27 @@ func set_inputs(steer: float, throttle: float, brake_input: float) -> void:
 	_use_external_inputs = true
 	_ext_steer = clampf(steer, -1.0, 1.0)
 	_ext_throttle = clampf(throttle, -1.0, 1.0)
-	_ext_brake = clampf(brake_input, 0.0, 1.0)
+	var single_brake := clampf(brake_input, 0.0, 1.0)
+	_ext_brake_front = single_brake * front_brake_bias
+	_ext_brake_rear = single_brake * (1.0 - front_brake_bias)
+
+
+## Explicit independent front/rear brake channels (0..1 each). Keeps the
+## generic set_inputs() split 60/40 for the touch/keyboard single brake.
+func set_inputs_split(steer: float, throttle: float, front_brake: float, rear_brake: float) -> void:
+	_use_external_inputs = true
+	_ext_steer = clampf(steer, -1.0, 1.0)
+	_ext_throttle = clampf(throttle, -1.0, 1.0)
+	_ext_brake_front = clampf(front_brake, 0.0, 1.0)
+	_ext_brake_rear = clampf(rear_brake, 0.0, 1.0)
 
 
 func clear_external_inputs() -> void:
 	_use_external_inputs = false
 	_ext_steer = 0.0
 	_ext_throttle = 0.0
-	_ext_brake = 0.0
+	_ext_brake_front = 0.0
+	_ext_brake_rear = 0.0
 
 
 func shift_gear(delta: int) -> int:
@@ -230,6 +342,52 @@ func shift_gear(delta: int) -> int:
 
 func current_gear() -> int:
 	return _gear_index + 1
+
+
+## Id of the active bike preset ("mtb" or "gravel").
+func get_variant_id() -> String:
+	return variant_id
+
+
+## Swaps to a playable bike preset: applies its handling tuning, swaps the
+## visual model, and re-aligns the wheel mounts / tire radius to that model's
+## axles. Returns false for an unknown id.
+func set_variant(id: String) -> bool:
+	if not BikeVariants.has_variant(id):
+		return false
+	var v: Dictionary = BikeVariants.get_variant(id)
+	variant_id = id
+	var tuning: Dictionary = v.get("tuning", {})
+	for key: String in tuning.keys():
+		var value: Variant = tuning[key]
+		if value is Array and get(key) is PackedFloat32Array:
+			value = PackedFloat32Array(value)
+		set(key, value)
+	_gear_index = clampi(_gear_index, 0, gear_max_speeds.size() - 1)
+	if _rig != null:
+		_rig.set_model(str(v.get("model", "")))
+		_rig.gear_ratios = gear_ratios
+		_apply_model_geometry()
+	_surface_cache.clear()
+	if is_node_ready() and not _ridden:
+		park()
+	return true
+
+
+## Aligns wheel mounts, wheelbase and tire radius with the bound model's rest
+## axle positions so whichever bike is shown rests on the ground correctly.
+func _apply_model_geometry() -> void:
+	if _rig == null or _front_mount == null or _rear_mount == null:
+		return
+	var axles := _rig.model_axle_points()
+	var front: Vector3 = axles["front"]
+	var rear: Vector3 = axles["rear"]
+	wheel_radius = clampf(0.5 * (absf(front.y) + absf(rear.y)), 0.1, 0.6)
+	_front_mount.position = Vector3(0.0, rest_length + wheel_radius - _front_sag_ref, front.z)
+	_rear_mount.position = Vector3(0.0, rest_length + wheel_radius - _rear_sag_ref, rear.z)
+	var dz := absf(rear.z - front.z)
+	if dz > 0.2:
+		wheelbase = dz
 
 
 ## Wheel turns per crank turn for a gear index (0..6; -1 = current gear).
@@ -249,6 +407,7 @@ func get_telemetry() -> Dictionary:
 	var fwd_speed := linear_velocity.dot(fwd)
 	var ratio := gear_ratio_for()
 	return {
+		"variant": variant_id,
 		"speed": linear_velocity.length(),
 		"forward_speed": fwd_speed,
 		"gear": _gear_index + 1,
@@ -265,6 +424,8 @@ func get_telemetry() -> Dictionary:
 		"front_grounded": front_grounded,
 		"rear_grounded": rear_grounded,
 		"grounded": front_grounded or rear_grounded,
+		"air_time": _air_time,
+		"landing_assist": _landing_assist_timer,
 		"front_comp": _front_comp,
 		"rear_comp": _rear_comp,
 		"front_ext": _front_ext,
@@ -277,6 +438,13 @@ func get_telemetry() -> Dictionary:
 		"water_depth": water_depth(),
 		"ridden": _ridden,
 		"frozen": freeze,
+		"rear_lat_slip": _rear_lat_slip,
+		"front_comp_vel": _front_comp_vel,
+		"pedal_pulse": _pedal_pulse_value,
+		"drive_force": _rear_drive_force,
+		"front_brake": _front_brake_applied,
+		"rear_brake": _rear_brake_applied,
+		"camera": "chase" if _chase_view else "first_person",
 	}
 
 
@@ -342,6 +510,25 @@ func is_parked() -> bool:
 	return not _ridden
 
 
+## True while the third-person chase camera is the active riding view.
+func is_chase_camera() -> bool:
+	return _chase_view
+
+
+## Switches between the chase camera and the first-person RiderCamera.
+func toggle_camera() -> bool:
+	if not _ridden:
+		return _chase_view
+	_chase_view = not _chase_view
+	_view_yaw = 0.0
+	_view_pitch = 0.0
+	_apply_view()
+	_apply_camera_mode()
+	if _chase_view:
+		_snap_chase_camera()
+	return _chase_view
+
+
 func can_dismount() -> bool:
 	return _ridden and absf(forward_speed()) < dismount_max_speed
 
@@ -359,6 +546,8 @@ func mount() -> bool:
 	_steer_angle_rad = 0.0
 	_applied_throttle = 0.0
 	_applied_brake = 0.0
+	_front_brake_applied = 0.0
+	_rear_brake_applied = 0.0
 	_target_lean_rad = 0.0
 	_lean = 0.0
 	_cam_lean = 0.0
@@ -366,9 +555,27 @@ func mount() -> bool:
 	pitch_angle_rad = 0.0
 	_view_yaw = 0.0
 	_view_pitch = 0.0
+	_crank_angle_rad = 0.0
+	_front_comp_vel = 0.0
+	_rear_lat_slip = 0.0
+	_pedal_pulse_value = 1.0
+	_rear_drive_force = 0.0
+	_counter_steer_timer = 0.0
+	_counter_steer_sign = 0.0
+	_prev_curved_input = 0.0
+	_brake_speed_hold = 0.0
+	_any_grounded_prev = false
+	_air_time = 0.0
+	_landing_assist_timer = 0.0
+	_impact_cd_timer = 0.0
+	_chase_view = chase_camera_default
+	_chase_initialized = false
+	_chase_needs_snap = true
 	_apply_view()
 	_rig.reset_rig()
-	_rider_camera.current = true
+	_apply_camera_mode()
+	if _chase_view:
+		_snap_chase_camera()
 	reset_physics_interpolation()
 	return true
 
@@ -381,13 +588,27 @@ func park() -> void:
 	_target_lean_rad = 0.0
 	_applied_throttle = 0.0
 	_applied_brake = 0.0
+	_front_brake_applied = 0.0
+	_rear_brake_applied = 0.0
 	lean_angle_rad = 0.0
 	pitch_angle_rad = 0.0
 	_view_yaw = 0.0
 	_view_pitch = 0.0
 	_any_grounded_prev = false
 	_air_time = 0.0
+	_landing_assist_timer = 0.0
 	_impact_cd_timer = 0.0
+	_counter_steer_timer = 0.0
+	_counter_steer_sign = 0.0
+	_prev_curved_input = 0.0
+	_brake_speed_hold = 0.0
+	_crank_angle_rad = 0.0
+	_front_comp_vel = 0.0
+	_rear_lat_slip = 0.0
+	_pedal_pulse_value = 1.0
+	_rear_drive_force = 0.0
+	_chase_view = false
+	_chase_initialized = false
 	linear_velocity = Vector3.ZERO
 	angular_velocity = Vector3.ZERO
 	freeze_mode = RigidBody3D.FREEZE_MODE_STATIC
@@ -395,7 +616,7 @@ func park() -> void:
 	_apply_view()
 	_rig.reset_rig()
 	_rig.update_rig(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, _gear_index + 1)
-	_rider_camera.current = false
+	_apply_camera_mode()
 
 
 func reset_to_spawn(spawn_tf: Variant = null) -> void:
@@ -404,6 +625,7 @@ func reset_to_spawn(spawn_tf: Variant = null) -> void:
 	else:
 		_pending_reset_transform = _spawn_transform
 	_pending_reset = true
+	_chase_needs_snap = true
 	_needs_spawn_snap = false
 	# Apply immediately too, so callers see a settled transform/velocity at once.
 	if not _ridden:
@@ -426,12 +648,71 @@ func _apply_view() -> void:
 	_rider_camera.rotation = Vector3(_base_pitch + _view_pitch, _view_yaw, _cam_lean)
 
 
+func _apply_camera_mode() -> void:
+	var chase_active := _ridden and _chase_view
+	_chase_camera.current = chase_active
+	_rider_camera.current = _ridden and not _chase_view
+
+
+func _snap_chase_camera() -> void:
+	_chase_initialized = false
+	_chase_needs_snap = true
+	if _ridden and _chase_view:
+		_update_chase_camera(0.0, true)
+
+
+func _chase_targets() -> Dictionary:
+	var origin := global_position
+	var fwd := -global_transform.basis.z
+	var flat_fwd := Vector3(fwd.x, 0.0, fwd.z)
+	if flat_fwd.length_squared() < 0.0001:
+		flat_fwd = Vector3.FORWARD
+	var view_basis := Basis(Vector3.UP, _view_yaw) * Basis.looking_at(flat_fwd.normalized(), Vector3.UP)
+	var look_target := origin + Vector3.UP * chase_look_height
+	var desired_pos := origin + view_basis * Vector3(0.0, chase_height, chase_distance)
+	if is_inside_tree():
+		var space := get_world_3d().direct_space_state
+		var query := PhysicsRayQueryParameters3D.create(
+			look_target, desired_pos, ground_collision_mask, [get_rid()])
+		query.hit_from_inside = false
+		query.hit_back_faces = false
+		var hit := space.intersect_ray(query)
+		if not hit.is_empty():
+			var hit_pos := hit.position as Vector3
+			var hit_normal := hit.normal as Vector3
+			desired_pos = hit_pos + hit_normal * chase_collision_margin
+	return {"position": desired_pos, "look": look_target}
+
+
+func _update_chase_camera(delta: float, force_snap: bool = false) -> void:
+	var targets := _chase_targets()
+	var desired_pos: Vector3 = targets["position"]
+	var look_target: Vector3 = targets["look"]
+	var snap := force_snap or not _chase_initialized or _chase_needs_snap
+	if snap:
+		_chase_pos = desired_pos
+		_chase_look = look_target
+		_chase_initialized = true
+		_chase_needs_snap = false
+	else:
+		var pos_alpha := 1.0 - exp(-maxf(chase_position_response, 0.01) * delta)
+		var look_alpha := 1.0 - exp(-maxf(chase_look_response, 0.01) * delta)
+		_chase_pos = _chase_pos.lerp(desired_pos, pos_alpha)
+		_chase_look = _chase_look.lerp(look_target, look_alpha)
+	_chase_camera.global_position = _chase_pos
+	if _chase_pos.distance_squared_to(_chase_look) > 0.0001:
+		_chase_camera.look_at(_chase_look, Vector3.UP)
+
+
 func _clear_motion_state() -> void:
 	_steering = 0.0
 	steering = 0.0
 	_steer_angle_rad = 0.0
+	_chase_needs_snap = true
 	_applied_throttle = 0.0
 	_applied_brake = 0.0
+	_front_brake_applied = 0.0
+	_rear_brake_applied = 0.0
 	_target_lean_rad = 0.0
 	_lean = 0.0
 	_cam_lean = 0.0
@@ -443,8 +724,18 @@ func _clear_motion_state() -> void:
 	_lean = 0.0
 	lean_angle_rad = 0.0
 	pitch_angle_rad = 0.0
+	_crank_angle_rad = 0.0
+	_front_comp_vel = 0.0
+	_rear_lat_slip = 0.0
+	_pedal_pulse_value = 1.0
+	_rear_drive_force = 0.0
+	_counter_steer_timer = 0.0
+	_counter_steer_sign = 0.0
+	_prev_curved_input = 0.0
+	_brake_speed_hold = 0.0
 	_any_grounded_prev = false
 	_air_time = 0.0
+	_landing_assist_timer = 0.0
 	_impact_cd_timer = 0.0
 	front_grounded = false
 	rear_grounded = false
@@ -475,10 +766,17 @@ func _physics_process(delta: float) -> void:
 		shift_gear(1)
 	if Input.is_action_just_pressed("shift_down"):
 		shift_gear(-1)
+	if Input.is_action_just_pressed("toggle_camera"):
+		toggle_camera()
 
 	visual_pivot.rotation.z = -_lean
 	_cam_lean = lerpf(_cam_lean, _lean * 0.75, 1.0 - exp(-6.0 * delta))
 	_apply_view()
+
+
+func _process(delta: float) -> void:
+	if _ridden and _chase_view and delta > 0.0:
+		_update_chase_camera(delta)
 
 
 func _snap_spawn_to_ground() -> void:
@@ -503,7 +801,7 @@ func _apply_pending_reset_frozen() -> void:
 	angular_velocity = Vector3.ZERO
 	_clear_motion_state()
 	_rig.reset_rig()
-	_rider_camera.current = false
+	_apply_camera_mode()
 	reset_physics_interpolation()
 
 
@@ -538,33 +836,104 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 
 	var steer_in := 0.0
 	var throttle := 0.0
-	var brake_in := 0.0
+	var front_brake_in := 0.0
+	var rear_brake_in := 0.0
 	if _use_external_inputs:
 		steer_in = _ext_steer
 		throttle = _ext_throttle
-		brake_in = _ext_brake
+		front_brake_in = _ext_brake_front
+		rear_brake_in = _ext_brake_rear
 	else:
 		throttle = Input.get_action_strength("accelerate")
-		brake_in = Input.get_action_strength("brake")
 		steer_in = Input.get_axis("steer_left", "steer_right")
+		# Separate front/rear brake actions from the touch buttons and F/V keys;
+		# the single `brake` action (S / Down) stays as a 60/40 combined fallback.
+		var combined_brake := clampf(Input.get_action_strength("brake"), 0.0, 1.0)
+		front_brake_in = maxf(clampf(Input.get_action_strength("brake_front"), 0.0, 1.0),
+			combined_brake * front_brake_bias)
+		rear_brake_in = maxf(clampf(Input.get_action_strength("brake_rear"), 0.0, 1.0),
+			combined_brake * (1.0 - front_brake_bias))
 
 	var fwd_speed := lin.dot(fwd)
 	var abs_speed := absf(fwd_speed)
+	# Previous tick's wheel state: both off the ground = airborne (ignore the
+	# very first mount tick before the rays have reported ground).
+	var airborne := not (front_grounded or rear_grounded) and _air_time > 0.0
+	var curved_input := _shape_steer_input(steer_in)
+	var brake_total := clampf(front_brake_in + rear_brake_in, 0.0, 1.0)
+	var carve_input := curved_input * (1.0 - brake_turn_damp * brake_total)
+	var lean_input := curved_input * (1.0 - brake_lean_fade * brake_total)
 
-	# Steering angle with speed-dependent physical cap (+ = right).
-	var max_lean_rad := deg_to_rad(max_lean_deg)
+	# Steering: non-linear input, low-speed direct lock, lean-first carving at
+	# riding speed (+ = right). The physical cap scales lock down with speed.
+	# While braking, geometry uses the speed at brake onset so slowing down
+	# cannot inflate the low-speed lock and whip the bike into the corner.
+	var steer_speed := abs_speed
+	if brake_total > 0.05:
+		if _brake_speed_hold < 0.01:
+			_brake_speed_hold = abs_speed
+		steer_speed = maxf(abs_speed, _brake_speed_hold)
+	else:
+		_brake_speed_hold = 0.0
+	# Less grip = less cornering lean (and matching steering geometry), so the
+	# bike asks for less sideways force on slippery ground instead of sliding.
+	var grip_lean_scale := clampf(surface_grip / maxf(grip_lean_ref, 0.01), min_grip_lean_scale, 1.0)
+	var max_lean_rad := deg_to_rad(max_lean_deg) * grip_lean_scale
 	var max_lat_accel := ground_gravity * tan(max_lean_rad)
-	var phys_cap := atan(max_lat_accel * wheelbase / maxf(abs_speed * abs_speed, 1.0))
+	var phys_cap := atan(max_lat_accel * wheelbase / maxf(steer_speed * steer_speed, 1.0))
 	var max_steer_rad := minf(deg_to_rad(max_steer_low_speed_deg), phys_cap)
-	var desired_steer := clampf(steer_in, -1.0, 1.0) * max_steer_rad
-	_steer_angle_rad = lerpf(_steer_angle_rad, desired_steer, 1.0 - exp(-steer_input_rate * dt))
+	var lean_blend := smoothstep(LEAN_BLEND_LOW_SPEED, LEAN_BLEND_HIGH_SPEED, fwd_speed)
+	var direct_steer := carve_input * max_steer_rad
+	var desired_lean := clampf(lean_input * max_lean_rad * lean_blend, -max_lean_rad, max_lean_rad)
+	var steer_lean := clampf(carve_input * max_lean_rad * lean_blend, -max_lean_rad, max_lean_rad)
+	var desired_steer := direct_steer
+	if lean_blend > 0.001:
+		var eq_steer := atan(ground_gravity * wheelbase * tan(steer_lean)
+			/ maxf(steer_speed * steer_speed, 1.0))
+		eq_steer = clampf(eq_steer, -max_steer_rad, max_steer_rad)
+		desired_steer = lerpf(direct_steer, eq_steer, lean_blend)
+	if airborne:
+		# In the air the bars centre quickly and ignore turn input, so holding
+		# a turn over a jump cannot land with the front wheel hooked sideways.
+		desired_steer = 0.0
+		_counter_steer_timer = 0.0
+		_prev_curved_input = curved_input
+	else:
+		# Optional counter-steer flick only on sharp turn onset; steady holding
+		# still tracks the lean direction after the short decay.
+		if counter_steer_enabled and lean_blend > 0.5 and absf(carve_input) > 0.5:
+			if absf(_prev_curved_input) < 0.35 or signf(curved_input) != signf(_prev_curved_input):
+				_counter_steer_timer = COUNTER_STEER_TIME
+				_counter_steer_sign = -signf(curved_input)
+		if _counter_steer_timer > 0.0:
+			_counter_steer_timer = maxf(_counter_steer_timer - dt, 0.0)
+			var flick_decay := clampf(_counter_steer_timer / COUNTER_STEER_TIME, 0.0, 1.0)
+			desired_steer += _counter_steer_sign * deg_to_rad(COUNTER_STEER_DEG) * flick_decay
+		_prev_curved_input = curved_input
+	desired_steer = clampf(desired_steer, -max_steer_rad, max_steer_rad)
+	var steer_rate := air_steer_rate if airborne else steer_input_rate
+	_steer_angle_rad = lerpf(_steer_angle_rad, desired_steer, 1.0 - exp(-steer_rate * dt))
 	_steer_angle_rad = clampf(_steer_angle_rad, -max_steer_rad, max_steer_rad)
 	_steering = _steer_angle_rad
 	steering = _steer_angle_rad
 	_applied_throttle = clampf(maxf(throttle, 0.0), 0.0, 1.0)
-	_applied_brake = clampf(brake_in, 0.0, 1.0)
+	_applied_brake = brake_total
+	_front_brake_applied = clampf(front_brake_in, 0.0, 1.0)
+	_rear_brake_applied = clampf(rear_brake_in, 0.0, 1.0)
 	engine_force = 0.0 if pedal_blocked else _applied_throttle * gear_drive_forces[_gear_index]
 	brake = _applied_brake * max_brake_force
+
+	# Crank phase advances with the visual cadence while pedalling. The drive
+	# force gets a zero-mean stroke pulse, softened in tall gears/high speed.
+	var pedal_pulse := 1.0
+	if throttle > 0.02 and not pedal_blocked and fwd_speed > -0.1:
+		var gear_fade := clampf(1.0 - 0.11 * float(_gear_index), 0.4, 1.0)
+		var speed_fade := clampf(1.0 - 0.035 * maxf(fwd_speed - 4.0, 0.0), 0.45, 1.0)
+		var pulse_amp := pedal_pulse_amp * gear_fade * speed_fade
+		pedal_pulse = 1.0 - pulse_amp * cos(2.0 * _crank_angle_rad)
+		var crank_omega := maxf(fwd_speed, 0.0) / maxf(wheel_radius, 0.05) / gear_ratio_for()
+		_crank_angle_rad = fposmod(_crank_angle_rad + crank_omega * dt, TAU)
+	_pedal_pulse_value = pedal_pulse
 
 	var depth_w := water_depth()
 	var flood := clampf(depth_w / maxf(water_slow_depth, 0.01), 0.0, 1.0)
@@ -573,9 +942,9 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 	var rear_local := _rear_mount.position if _rear_mount else Vector3(0.0, 0.54, wheelbase * 0.5)
 	var space := state.get_space_state()
 	var front := _wheel_step(space, origin, basis, com_world, fwd, right, up, lin, ang,
-		front_local, true, throttle, brake_in, flood, dt)
+		front_local, true, throttle, front_brake_in, pedal_pulse, flood, dt)
 	var rear := _wheel_step(space, origin, basis, com_world, fwd, right, up, lin, ang,
-		rear_local, false, throttle, brake_in, flood, dt)
+		rear_local, false, throttle, rear_brake_in, pedal_pulse, flood, dt)
 
 	if front.grounded:
 		state.apply_force(front.susp as Vector3, (front.susp_point as Vector3) - origin)
@@ -590,6 +959,9 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 	_rear_ext = rear.ext
 	_front_comp = front.comp
 	_rear_comp = rear.comp
+	_front_comp_vel = float(front.comp_vel)
+	_rear_lat_slip = float(rear.lat_slip)
+	_rear_drive_force = float(rear.drive)
 	var any_grounded: bool = front.grounded or rear.grounded
 
 	# Water and aero drag.
@@ -600,16 +972,43 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 	if speed_sq > 1.0:
 		state.apply_central_force(-lin * sqrt(speed_sq) * aero_drag)
 
+	# Air & landing stability: in the air damp yaw so bumps/ramps cannot turn
+	# the bike out; on touchdown scrub sideways velocity (keeping forward
+	# speed) and hold a short lateral-grip window so holding a turn through a
+	# jump does not slide the bike out.
+	var right_flat := Vector3(right.x, 0.0, right.z)
+	if right_flat.length_squared() > 0.0001:
+		right_flat = right_flat.normalized()
+	else:
+		right_flat = right
+	if not any_grounded:
+		if _air_time > 0.0:
+			var air_yaw_vel := ang.dot(Vector3.UP)
+			var air_yaw_cancel := 1.0 - exp(-air_yaw_damping * dt)
+			state.angular_velocity = ang - Vector3.UP * air_yaw_vel * air_yaw_cancel
+		_landing_assist_timer = 0.0
+	else:
+		var just_landed := not _any_grounded_prev and _air_time > 0.04
+		if just_landed:
+			_landing_assist_timer = landing_assist_time
+		if _landing_assist_timer > 0.0:
+			var cur_lin := state.linear_velocity
+			var v_lat := cur_lin.dot(right_flat)
+			if just_landed:
+				cur_lin -= right_flat * v_lat * clampf(landing_slide_cancel, 0.0, 1.0)
+			else:
+				cur_lin -= right_flat * v_lat * (1.0 - exp(-landing_slide_response * dt))
+			state.linear_velocity = cur_lin
+			var cur_ang := state.angular_velocity
+			var yaw_vel := cur_ang.dot(Vector3.UP)
+			state.angular_velocity = cur_ang - Vector3.UP * yaw_vel * (1.0 - exp(-landing_yaw_response * dt))
+			_landing_assist_timer = maxf(_landing_assist_timer - dt, 0.0)
+
 	# Lean: the body is held upright by a PD stabiliser while the visual lean
-	# angle follows the geometric target (positive = lean RIGHT).
+	# angle follows the lean-first target (positive = lean RIGHT).
 	var body_roll := _compute_roll_rad(basis)
 	pitch_angle_rad = asin(clampf(fwd.y, -1.0, 1.0))
-	var target_lean := 0.0
-	if any_grounded and abs_speed > 0.5:
-		var signed_v2 := fwd_speed * abs_speed
-		var curvature := tan(_steer_angle_rad) / maxf(wheelbase, 0.2)
-		target_lean = atan(clampf(signed_v2 * curvature / ground_gravity, -0.75, 0.75))
-		target_lean = clampf(target_lean, -max_lean_rad, max_lean_rad)
+	var target_lean := desired_lean if any_grounded else 0.0
 	_target_lean_rad = target_lean
 	_lean = lerpf(_lean, _target_lean_rad, 1.0 - exp(-lean_response * dt))
 	lean_angle_rad = _lean
@@ -656,34 +1055,84 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 	)
 
 
+func _shape_steer_input(raw: float) -> float:
+	var magnitude := absf(clampf(raw, -1.0, 1.0))
+	if magnitude <= steer_deadzone:
+		return 0.0
+	var span := maxf(1.0 - steer_deadzone, 0.001)
+	var t := clampf((magnitude - steer_deadzone) / span, 0.0, 1.0)
+	return signf(raw) * pow(t, maxf(steer_expo, 0.1))
+
+
 func _wheel_step(space: PhysicsDirectSpaceState3D, origin: Vector3, basis: Basis, com_world: Vector3,
 	fwd: Vector3, right: Vector3, up: Vector3, lin: Vector3, ang: Vector3,
-	mount_local: Vector3, is_front: bool, throttle: float, brake_in: float,
-	flood: float, dt: float) -> Dictionary:
+	mount_local: Vector3, is_front: bool, throttle: float, brake_wheel: float,
+	pedal_pulse: float, flood: float, dt: float) -> Dictionary:
 
 	var mount_world := origin + basis * mount_local
-	var cast_len := rest_length + wheel_radius + ray_extra_length
-	_ray_query.from = mount_world
-	_ray_query.to = mount_world - up * cast_len
-	var hit := space.intersect_ray(_ray_query)
 	var miss := {
 		"grounded": false, "ext": rest_length, "comp": 0.0,
 		"susp": Vector3.ZERO, "susp_point": mount_world,
 		"tire": Vector3.ZERO, "tire_point": mount_world,
 		"surface": "", "grip": 1.0,
 		"roll_factor": 1.0, "extra_drag": 0.0,
+		"comp_vel": 0.0, "lat_slip": 0.0, "drive": 0.0,
 	}
-	if hit.is_empty():
-		return miss
-	var hit_n := hit.normal as Vector3
-	if hit_n.y < min_ground_normal_y:
-		return miss
-	var hit_p := hit.position as Vector3
-	var hit_dist := (mount_world - hit_p).dot(up)
-	if hit_dist > cast_len:
-		return miss
 
-	var ext := clampf(hit_dist - wheel_radius, 0.0, rest_length)
+	var contact_found := false
+	var hit_n := Vector3.UP
+	var hit_p := mount_world
+	var ext := 0.0
+	var collider = null
+
+	if use_sphere_cast:
+		var sphere_cast_len := rest_length + wheel_radius - cast_sphere_radius
+		_sphere_shape.radius = cast_sphere_radius
+		_shape_query.collision_mask = ground_collision_mask
+		_shape_query.transform = Transform3D(Basis.IDENTITY, mount_world)
+		_shape_query.motion = -up * sphere_cast_len
+		var frac := space.cast_motion(_shape_query)
+		if frac.size() > 1:
+			var safe_frac := frac[1]
+			if safe_frac < 1.0 and safe_frac > 0.001:
+				var q_xf := _shape_query.transform
+				q_xf.origin += _shape_query.motion * safe_frac
+				_shape_query.transform = q_xf
+				var rest := space.get_rest_info(_shape_query)
+				if not rest.is_empty():
+					var rest_n := rest.get("normal", Vector3.ZERO) as Vector3
+					if rest_n.y >= min_ground_normal_y:
+						hit_n = rest_n
+						hit_p = rest.get("point", Vector3.ZERO) as Vector3
+						if rest.has("collider"):
+							collider = rest.get("collider")
+						else:
+							var collider_id := int(rest.get("collider_id", 0))
+							if collider_id != 0:
+								collider = instance_from_id(collider_id)
+						ext = clampf((sphere_cast_len * safe_frac) - (wheel_radius - cast_sphere_radius),
+							0.0, rest_length)
+						contact_found = true
+
+	if not contact_found:
+		var ray_cast_len := rest_length + wheel_radius + ray_extra_length
+		_ray_query.from = mount_world
+		_ray_query.to = mount_world - up * ray_cast_len
+		var hit := space.intersect_ray(_ray_query)
+		if hit.is_empty():
+			return miss
+		var ray_n := hit.normal as Vector3
+		if ray_n.y < min_ground_normal_y:
+			return miss
+		var ray_p := hit.position as Vector3
+		var hit_dist := (mount_world - ray_p).dot(up)
+		if hit_dist > ray_cast_len:
+			return miss
+		hit_n = ray_n
+		hit_p = ray_p
+		collider = hit.get("collider")
+		ext = clampf(hit_dist - wheel_radius, 0.0, rest_length)
+
 	var comp := rest_length - ext
 	var wheel_center := mount_world - up * ext
 
@@ -691,7 +1140,6 @@ func _wheel_step(space: PhysicsDirectSpaceState3D, origin: Vector3, basis: Basis
 	var grip := 1.0
 	var roll_factor := 1.0
 	var extra_drag := 0.0
-	var collider = hit.get("collider")
 	if collider != null and is_instance_valid(collider):
 		if collider.has_meta("surface_type"):
 			surface = str(collider.get_meta("surface_type"))
@@ -735,14 +1183,9 @@ func _wheel_step(space: PhysicsDirectSpaceState3D, origin: Vector3, basis: Basis
 	var wheel_mass: float = mass * (0.45 if is_front else 0.55)
 	var load := maxf(spring, 0.0)
 
-	# Lateral Coulomb with one-tick stop clamp.
-	var base_mu := (front_mu_lat if is_front else rear_mu_lat) * clampf(tire_pressure_factor, 0.65, 1.05) * grip
-	var lat_stop := absf(v_lat) * (wheel_mass / dt) * grip_response
-	var lat_mag := minf(lat_stop, base_mu * load)
-	var f_lat := -w_right * signf(v_lat) * lat_mag
-
-	# Longitudinal: rolling resistance, drive (rear), brake (both, never reverses).
+	# Longitudinal: rolling resistance, drive (rear, pulsed), brake (per wheel).
 	var f_long := 0.0
+	var drive_force := 0.0
 	if absf(v_long) > 0.05:
 		var resist := rolling_resistance_n * roll_factor
 		if extra_drag > 0.0:
@@ -759,26 +1202,39 @@ func _wheel_step(space: PhysicsDirectSpaceState3D, origin: Vector3, basis: Basis
 			if v_long >= speed_cap:
 				drive = 0.0
 			else:
-				drive *= clampf((speed_cap - v_long) / 1.5, 0.0, 1.0)
+				drive *= clampf((speed_cap - v_long) / 1.5, 0.0, 1.0) * pedal_pulse
 				var cap_stop := (speed_cap - v_long) * wheel_mass / dt
 				drive = minf(drive, cap_stop)
 			f_long += drive
+			drive_force = drive
 		elif throttle < -0.02 and not pedal_blocked:
 			if v_long > -max_reverse_speed:
 				f_long += clampf(throttle, -1.0, 0.0) * gear_drive_forces[_gear_index] * 0.3 * chain_force_factor
-	if brake_in > 0.02:
-		var share := front_brake_bias if is_front else (1.0 - front_brake_bias)
+	if brake_wheel > 0.02:
 		var wheel_factor := wheel_front_factor if is_front else wheel_rear_factor
-		var max_brake := brake_in * max_brake_force * share * clampf(brake_factor, 0.0, 2.0) * clampf(wheel_factor, 0.0, 2.0)
+		var max_brake := brake_wheel * max_brake_force * clampf(brake_factor, 0.0, 2.0) * clampf(wheel_factor, 0.0, 2.0)
 		var stop_f := absf(v_long) * wheel_mass / dt
 		var brake_mag := minf(max_brake, stop_f)
 		f_long -= signf(v_long) * brake_mag
 
 	var long_limit := mu_long * grip * maxf(load, 1.0)
 	f_long = clampf(f_long, -long_limit, long_limit)
-	if absf(v_long) < 0.03 and brake_in > 0.02 and throttle <= 0.02:
+	if absf(v_long) < 0.03 and brake_wheel > 0.02 and throttle <= 0.02:
 		# Settled at a standstill under brake: no creeping or jitter.
 		f_long = 0.0
+
+	# Lateral Coulomb with friction-circle reduction from longitudinal load
+	# (braking/throttling the rear trades away rear lateral grip).
+	var base_mu := (front_mu_lat if is_front else rear_mu_lat) * clampf(tire_pressure_factor, 0.65, 1.05) * grip
+	var long_use := clampf(absf(f_long) / maxf(long_limit, 1.0), 0.0, 1.0)
+	# Keep a floor of lateral grip under braking so a braked tire (especially the
+	# rear) breaks away gently instead of losing all side grip and snapping.
+	var max_lat_use := sqrt(maxf(1.0 - brake_lateral_grip_floor * brake_lateral_grip_floor, 0.0))
+	var lat_use := minf(long_use, max_lat_use)
+	var lat_cap := base_mu * load * sqrt(maxf(1.0 - lat_use * lat_use, 0.0))
+	var lat_stop := absf(v_lat) * (wheel_mass / dt) * grip_response
+	var lat_mag := minf(lat_stop, lat_cap)
+	var f_lat := -w_right * signf(v_lat) * lat_mag
 
 	var tire_force := w_fwd * f_long + f_lat
 	var tire_point := hit_p.lerp(wheel_center, tire_force_height_blend)
@@ -789,6 +1245,7 @@ func _wheel_step(space: PhysicsDirectSpaceState3D, origin: Vector3, basis: Basis
 		"tire": tire_force, "tire_point": tire_point,
 		"surface": surface, "grip": grip,
 		"roll_factor": roll_factor, "extra_drag": extra_drag,
+		"comp_vel": comp_vel, "lat_slip": v_lat, "drive": drive_force if not is_front else 0.0,
 	}
 
 

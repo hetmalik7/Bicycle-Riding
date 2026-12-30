@@ -32,7 +32,11 @@ const BAG_RESERVED := 112.0
 @onready var _joystick: WalkStick = $Joystick
 @onready var _steer_left: TouchScreenButton = $SteerLeft
 @onready var _steer_right: TouchScreenButton = $SteerRight
-@onready var _brake: TouchScreenButton = $Brake
+@onready var _brake_front: TouchScreenButton = $FrontBrake
+@onready var _brake_rear: TouchScreenButton = $RearBrake
+@onready var _brake_front_label: Label = $FrontBrakeLabel
+@onready var _brake_rear_label: Label = $RearBrakeLabel
+@onready var _camera: TouchScreenButton = $Camera
 @onready var _pedal: TouchScreenButton = $Pedal
 @onready var _reset: TouchScreenButton = $Reset
 @onready var _interact: TouchScreenButton = $Interact
@@ -41,16 +45,19 @@ const BAG_RESERVED := 112.0
 @onready var _shift_down: TouchScreenButton = $ShiftDown
 @onready var _action_hint: Label = $ActionHint
 @onready var _drive_buttons: Array[TouchScreenButton] = [
-	_steer_left, _steer_right, _brake, _pedal, _reset, _shift_up, _shift_down,
+	_steer_left, _steer_right, _brake_front, _brake_rear, _camera, _pedal, _reset, _shift_up, _shift_down,
 ]
 @onready var _all_buttons: Array[TouchScreenButton] = [
-	_steer_left, _steer_right, _brake, _pedal, _reset, _interact, _status, _shift_up, _shift_down,
+	_steer_left, _steer_right, _brake_front, _brake_rear, _camera, _pedal, _reset, _interact, _status,
+	_shift_up, _shift_down,
 ]
 
 var _player: Player
 var _on_bike: bool = true
 var _modal: bool = false
 var _action_label: String = ""
+var _has_interaction: bool = false
+var _interact_center: Vector2 = Vector2.ZERO
 var _joy_strengths: Dictionary = {}
 
 
@@ -110,17 +117,21 @@ func _refresh() -> void:
 
 func _refresh_interaction() -> void:
 	var action := _player.current_interaction()
+	_has_interaction = not action.is_empty()
 	var label := str(action.get("label", ""))
 	if label != _action_label:
 		_action_label = label
 		_action_hint.text = label
+		_place_action_hint()
 
 
 func _apply_visibility() -> void:
 	for button in _drive_buttons:
 		button.visible = _on_bike and not _modal
+	_brake_front_label.visible = _on_bike and not _modal
+	_brake_rear_label.visible = _on_bike and not _modal
 	_joystick.visible = not _on_bike and not _modal
-	var show_interact := not _modal and _player.can_interact()
+	var show_interact := not _modal and _has_interaction
 	_interact.visible = show_interact
 	_action_hint.visible = show_interact and not _action_label.is_empty()
 	_status.visible = not _modal and not _on_bike and _player.is_near_bike()
@@ -137,8 +148,8 @@ func _layout() -> void:
 	_joystick.size = Vector2(JOY_RADIUS, JOY_RADIUS) * 2.0
 	_joystick.position = joy_center - Vector2(JOY_RADIUS, JOY_RADIUS)
 
-	# Bike controls: steer bottom-left, brake + pedal bottom-right, reset
-	# top-right just left of the bag button.
+	# Bike controls: steer bottom-left, two brake buttons + pedal bottom-right,
+	# camera and reset top-right just left of the bag button.
 	var steer_y := h - (STEER_RADIUS + h * 0.11)
 	var steer_left_center := Vector2(STEER_RADIUS + h * 0.10, steer_y)
 	_place(_steer_left, steer_left_center)
@@ -146,11 +157,16 @@ func _layout() -> void:
 
 	var pedal_center := Vector2(w - PEDAL_RADIUS - h * 0.085, h - PEDAL_RADIUS - h * 0.12)
 	_place(_pedal, pedal_center)
-	var brake_center := Vector2(
-		pedal_center.x - PEDAL_RADIUS - BRAKE_RADIUS - h * 0.085,
-		h - BRAKE_RADIUS - h * 0.115)
-	_place(_brake, brake_center)
+	var brake_y := h - BRAKE_RADIUS - h * 0.115
+	var brake_front_center := Vector2(
+		pedal_center.x - PEDAL_RADIUS - BRAKE_RADIUS - h * 0.05, brake_y)
+	var brake_rear_center := brake_front_center + Vector2(-(BRAKE_RADIUS * 2.0 + h * 0.03), 0.0)
+	_place(_brake_front, brake_front_center)
+	_place(_brake_rear, brake_rear_center)
+	_place_brake_label(_brake_front_label, brake_front_center)
+	_place_brake_label(_brake_rear_label, brake_rear_center)
 	_place(_reset, Vector2(w - BAG_RESERVED - RESET_RADIUS, RESET_RADIUS + h * 0.045))
+	_place(_camera, Vector2(w - BAG_RESERVED - RESET_RADIUS * 3.0 - 16.0, RESET_RADIUS + h * 0.045))
 
 	# Gear shifters: two stacked-chevron buttons side by side above the pedal,
 	# clear of the pedal, brake, reset, bag and Interact buttons.
@@ -161,10 +177,11 @@ func _layout() -> void:
 	_place(_shift_down, shift_down_center)
 
 	# Interact: bottom-right on foot (where the pedal sits on the bike), and
-	# stacked above the brake on the bike so it is clear of the drive buttons.
+	# stacked above the rear brake on the bike so it is clear of all drive buttons.
 	var interact_center: Vector2
 	if _on_bike:
-		interact_center = Vector2(brake_center.x, brake_center.y - BRAKE_RADIUS - INTERACT_RADIUS - h * 0.025)
+		interact_center = Vector2(brake_rear_center.x,
+			brake_rear_center.y - BRAKE_RADIUS - INTERACT_RADIUS - h * 0.025)
 	else:
 		interact_center = Vector2(w - INTERACT_RADIUS - h * 0.085, h - INTERACT_RADIUS - h * 0.12)
 	_place(_interact, interact_center)
@@ -172,8 +189,21 @@ func _layout() -> void:
 	_place(_status, interact_center + Vector2(-(INTERACT_RADIUS + STATUS_RADIUS + 14.0), 0.0))
 
 	# Context label above the Interact button.
-	_action_hint.size = Vector2(280.0, 34.0)
-	_action_hint.position = interact_center + Vector2(-140.0, -INTERACT_RADIUS - 44.0)
+	_interact_center = interact_center
+	_place_action_hint()
+
+
+## Keeps the prompt above Interact but widens and shifts it left when the text
+## is longer than 280 px (e.g. "Pick Up Broken Brakes"), keeping it on screen.
+func _place_action_hint() -> void:
+	if _interact_center == Vector2.ZERO:
+		return
+	var w := size.x
+	var needed := maxf(280.0, _action_hint.get_minimum_size().x + 24.0)
+	var width := minf(needed, maxf(120.0, w - 16.0))
+	_action_hint.size = Vector2(width, 34.0)
+	var x := clampf(_interact_center.x - width * 0.5, 8.0, maxf(8.0, w - 8.0 - width))
+	_action_hint.position = Vector2(x, _interact_center.y - INTERACT_RADIUS - 44.0)
 
 
 func _place(button: TouchScreenButton, center: Vector2) -> void:
@@ -183,6 +213,11 @@ func _place(button: TouchScreenButton, center: Vector2) -> void:
 	# displayed texture to put the circle centre (and touch area) at `center`.
 	var half_texture := button.texture_normal.get_size() * button.scale * 0.5
 	button.position = center - half_texture
+
+
+func _place_brake_label(label: Label, center: Vector2) -> void:
+	label.size = Vector2(140.0, 24.0)
+	label.position = center + Vector2(-70.0, BRAKE_RADIUS + 4.0)
 
 
 func _hits(button: TouchScreenButton, point: Vector2) -> bool:
