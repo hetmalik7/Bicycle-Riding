@@ -5,3 +5,4 @@
 *.tmp
 project.godot.bak
 /res:/
+/build/

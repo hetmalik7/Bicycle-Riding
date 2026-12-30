@@ -1,4 +1,4 @@
-# 3D Bicycle Game (v0.1, in progress)
+# 3D Bicycle Game (v0.1.0)
 
 Godot 4 (mobile renderer, Jolt physics), target Android (Poco M6 5G).
 
@@ -16,7 +16,8 @@ Godot 4 (mobile renderer, Jolt physics), target Android (Poco M6 5G).
 - [x] Phase B: streamed world POIs — rare roadside garages (rare clean swappable bike or wrecked bike with loose parts to hand-pick), rare roadside shacks (food/water items to hand-pick), sparse wild berry bushes, night shelter zones (Rest until Sunrise) — plus the second bike (`gravel_bike.glb` Gravel Runner) and the opening bike picker (Trail MTB vs Gravel Runner). Items are picked one by one by hand with a toast confirmation; loot/state persists per session.
 - [x] Phase C: bike damage and wear on 5 parts (front/rear wheel, chain, brakes, fork) — slow distance wear scaled by surface, bigger hits from hard crashes/landings, worn parts reduce top speed/drive/braking, badly damaged parts stop working (broken wheel/fork stops rolling, broken chain stops pedalling, broken brakes stop braking). Repair with a matching part item (Broken/Rusted/Old/Flawless restores 25/50/75/100%) + 2 Scrap, and a 3D RepairView modal opened from the Status button with a rotatable showcase of the active bike and condition bars/recipes.
 - [x] Phase D: sounds and music — original generated bike/on-foot/UI/event SFX + loops, calm day/night/picker music crossfading with the day/night cycle, and CC0 world ambience beds (day birds/wind, night crickets, stream water). Separate `Music` / `SFX` / `Ambient` buses via an `Audio` autoload; no mute button (phone volume controls everything). See the Audio section below.
-- [ ] Step 8: Android export and test on the Poco M6 5G.
+- [x] Step 8 (build): Android release APK built (v0.1.0, arm64-v8a, signed) with a bicycle logo/adaptive launcher icon and no Godot splash screen; on-device test on the Poco M6 5G pending.
+- [ ] Step 8 (device check): run the APK on the Poco M6 5G — touch feel, cutout/safe area, FPS and audio mix.
 - Paused: one track with start/finish, timer, restart button.
 
 ## Run

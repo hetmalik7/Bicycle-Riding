@@ -1,7 +1,8 @@
 class_name WalkStick
 extends Control
 ## On-screen thumb stick for walking. Drawn in code on purpose: it is a
-## continuous widget whose knob follows the thumb every frame (virtual joystick). It only reports a vector; TouchControls maps
+## continuous widget whose knob follows the thumb every frame (virtual joystick).
+## It only reports a vector; TouchControls maps
 ## that to InputMap actions.
 
 signal vector_changed(vector: Vector2)
