@@ -7,6 +7,8 @@ extends RigidBody3D
 signal hard_impact(impact_speed: float)
 signal gear_changed(new_gear: int)
 signal surface_changed(type: String)
+## Emitted whenever a damageable part's condition changes (wear, impact or repair).
+signal condition_changed(part: String, condition: float)
 
 @export_group("Geometry & Casting")
 @export var wheel_radius: float = 0.36
@@ -151,7 +153,23 @@ signal surface_changed(type: String)
 @export var mud_drag: float = 0.08
 
 @export_group("Damage")
-@export_range(0.05, 1.0, 0.01) var worn_chain_force_factor: float = 0.45
+## Condition (0..1) lost per metre ridden by each wheel.
+@export var wheel_wear_per_m: float = 0.00005
+## Condition lost per metre ridden by the fork/frame.
+@export var fork_wear_per_m: float = 0.00004
+## Condition lost per metre pedalled by the chain.
+@export var chain_wear_per_m: float = 0.00010
+## Condition lost per metre braked at full brake input.
+@export var brake_wear_per_m: float = 0.00030
+## Wheel/fork wear multipliers on a road and in mud (other ground = 1.0).
+@export var road_wear_factor: float = 0.6
+@export var mud_wear_factor: float = 1.6
+## Condition lost by each wheel on a hard impact; the fork takes 75% of it.
+@export var impact_base_damage: float = 0.06
+## Extra condition lost per m/s above `hard_impact_delta_v`.
+@export var impact_damage_per_mps: float = 0.035
+## A part at or below this condition stops working (its factor is 0).
+@export_range(0.0, 0.5, 0.01) var part_stop_condition: float = 0.10
 
 @onready var visual_pivot: Node3D = $VisualPivot
 @onready var _rig: BikeRig = $VisualPivot/Rig
@@ -161,6 +179,8 @@ signal surface_changed(type: String)
 var engine_force: float = 0.0
 var brake: float = 0.0
 var pedal_blocked: bool = false
+## Per-part condition 0..1 keyed by ItemDB.BIKE_PARTS (1.0 = like new).
+var parts: Dictionary = {}
 ## Active bike model / handling preset id (see BikeVariants).
 var variant_id: String = BikeVariants.DEFAULT
 var wheel_front_factor: float = 1.0
@@ -299,6 +319,8 @@ func _ready() -> void:
 		_apply_model_geometry()
 	_base_pitch = _rider_camera.rotation.x
 	_chase_camera.top_level = true
+	reset_parts()
+	hard_impact.connect(_on_hard_impact)
 	park()
 
 
@@ -402,6 +424,24 @@ func cadence_rpm_for(speed: float, gear_index: int = -1) -> float:
 	return absf(speed) / maxf(wheel_radius, 0.05) / gear_ratio_for(gear_index) * 60.0 / TAU
 
 
+## Lightweight audio inputs (read by AudioManager every frame without building
+## the full get_telemetry() dictionary).
+func audio_forward_speed() -> float:
+	return absf(forward_speed())
+
+
+func audio_grounded() -> bool:
+	return front_grounded or rear_grounded
+
+
+func audio_cadence_rpm() -> float:
+	return maxf(cadence_rpm_for(forward_speed()) * _applied_throttle, 0.0)
+
+
+func audio_brake() -> float:
+	return clampf(maxf(_front_brake_applied, _rear_brake_applied), 0.0, 1.0)
+
+
 func get_telemetry() -> Dictionary:
 	var fwd := -global_transform.basis.z
 	var fwd_speed := linear_velocity.dot(fwd)
@@ -444,8 +484,125 @@ func get_telemetry() -> Dictionary:
 		"drive_force": _rear_drive_force,
 		"front_brake": _front_brake_applied,
 		"rear_brake": _rear_brake_applied,
+		"parts": parts.duplicate(),
 		"camera": "chase" if _chase_view else "first_person",
 	}
+
+
+## Resets every damageable part to condition 1.0 (like new) and updates factors.
+func reset_parts() -> void:
+	parts.clear()
+	for part in ItemDB.BIKE_PARTS:
+		parts[part] = 1.0
+	_update_part_factors()
+
+
+## Condition (0..1) of a damageable part, or 0.0 for an unknown part.
+func condition_of(part: String) -> float:
+	return float(parts.get(part, 0.0))
+
+
+## Working factor 0..1 for a part condition: 0 at/below `part_stop_condition`,
+## rising linearly to 1.0 at full condition.
+func part_factor_for(condition: float) -> float:
+	if condition <= part_stop_condition:
+		return 0.0
+	return clampf((condition - part_stop_condition) / maxf(1.0 - part_stop_condition, 0.001), 0.0, 1.0)
+
+
+## Sets a part's condition (clamped 0..1), updates the riding factors and emits
+## `condition_changed`. Returns true when the value changed.
+func set_part_condition(part: String, value: float) -> bool:
+	if not parts.has(part):
+		return false
+	var next := clampf(value, 0.0, 1.0)
+	if next == float(parts[part]):
+		return false
+	parts[part] = next
+	_update_part_factors()
+	condition_changed.emit(part, next)
+	return true
+
+
+## Removes `amount` condition from a part (wear or crash damage).
+func apply_part_damage(part: String, amount: float) -> void:
+	if amount <= 0.0 or not parts.has(part):
+		return
+	set_part_condition(part, float(parts[part]) - amount)
+
+
+## True when the bag holds a matching part item + Scrap and `part` is not full.
+func can_repair(part: String, inventory: Inventory) -> bool:
+	if inventory == null or not parts.has(part):
+		return false
+	if condition_of(part) >= 1.0:
+		return false
+	var kind := str(ItemDB.PART_ITEM_KIND.get(part, ""))
+	if kind.is_empty() or inventory.lowest_part_for_kind(kind).is_empty():
+		return false
+	return inventory.count_of("scrap") >= ItemDB.SCRAP_COST_PER_REPAIR
+
+
+## Repairs `part` using the lowest-tier matching part item in `inventory` plus
+## 2 Scrap, restoring that tier's fraction of condition (capped at 1.0). The
+## items are only consumed when the repair succeeds.
+func repair_part(part: String, inventory: Inventory) -> bool:
+	if not can_repair(part, inventory):
+		return false
+	var kind := str(ItemDB.PART_ITEM_KIND[part])
+	var pick := inventory.lowest_part_for_kind(kind)
+	var item_id := str(pick.get("id", ""))
+	var tier := clampi(int(pick.get("tier", 0)), 0, ItemDB.TIER_REPAIR.size() - 1)
+	if not inventory.remove("scrap", ItemDB.SCRAP_COST_PER_REPAIR):
+		return false
+	if not inventory.remove(item_id, 1):
+		inventory.add("scrap", ItemDB.SCRAP_COST_PER_REPAIR)
+		return false
+	var restore := float(ItemDB.TIER_REPAIR[tier])
+	set_part_condition(part, condition_of(part) + restore)
+	return true
+
+
+func _update_part_factors() -> void:
+	wheel_front_factor = part_factor_for(condition_of("wheel_front"))
+	wheel_rear_factor = part_factor_for(condition_of("wheel_rear"))
+	chain_force_factor = part_factor_for(condition_of("chain"))
+	brake_factor = part_factor_for(condition_of("brakes"))
+	frame_speed_factor = part_factor_for(condition_of("fork"))
+
+
+func _on_hard_impact(impact_speed: float) -> void:
+	var excess := maxf(impact_speed - hard_impact_delta_v, 0.0)
+	var damage := impact_base_damage + impact_damage_per_mps * excess
+	apply_part_damage("wheel_front", damage)
+	apply_part_damage("wheel_rear", damage)
+	apply_part_damage("fork", damage * 0.75)
+
+
+func _surface_wear_factor() -> float:
+	if surface_type == "road":
+		return road_wear_factor
+	if surface_type == "mud":
+		return mud_wear_factor
+	return 1.0
+
+
+## Applies riding wear per physics tick: distance (scaled by surface roughness)
+## on wheels + fork, distance pedalled on chain, distance braked on brakes.
+func _tick_parts_wear(dt: float, fwd_speed: float, grounded: bool, brake_input: float) -> void:
+	if not grounded or dt <= 0.0:
+		return
+	var distance := absf(fwd_speed) * dt
+	if distance <= 0.0:
+		return
+	var rough := _surface_wear_factor()
+	apply_part_damage("wheel_front", distance * wheel_wear_per_m * rough)
+	apply_part_damage("wheel_rear", distance * wheel_wear_per_m * rough)
+	apply_part_damage("fork", distance * fork_wear_per_m * rough)
+	if _applied_throttle > 0.02 and not pedal_blocked and fwd_speed > -0.1:
+		apply_part_damage("chain", distance * chain_wear_per_m * _applied_throttle)
+	if brake_input > 0.02:
+		apply_part_damage("brakes", distance * brake_wear_per_m * clampf(brake_input, 0.0, 1.0))
 
 
 func _applied_steer_input() -> float:
@@ -493,7 +650,11 @@ func speed_cap_for_water(depth: float) -> float:
 
 
 func current_speed_cap() -> float:
-	var wheel_cap := lerpf(0.4, 1.0, clampf(minf(wheel_front_factor, wheel_rear_factor), 0.0, 1.0))
+	var min_wheel := minf(wheel_front_factor, wheel_rear_factor)
+	if min_wheel <= 0.0 or frame_speed_factor <= 0.0:
+		# A badly broken wheel or fork/frame stops the bike from rolling.
+		return 0.0
+	var wheel_cap := lerpf(0.4, 1.0, clampf(min_wheel, 0.0, 1.0))
 	var damage_cap := max_forward_speed * wheel_cap * clampf(frame_speed_factor, 0.0, 1.0)
 	return minf(damage_cap, speed_cap_for_water(water_depth()))
 
@@ -920,7 +1081,10 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 	_applied_brake = brake_total
 	_front_brake_applied = clampf(front_brake_in, 0.0, 1.0)
 	_rear_brake_applied = clampf(rear_brake_in, 0.0, 1.0)
-	engine_force = 0.0 if pedal_blocked else _applied_throttle * gear_drive_forces[_gear_index]
+	if pedal_blocked or chain_force_factor <= 0.0 or wheel_rear_factor <= 0.0:
+		engine_force = 0.0
+	else:
+		engine_force = _applied_throttle * gear_drive_forces[_gear_index]
 	brake = _applied_brake * max_brake_force
 
 	# Crank phase advances with the visual cadence while pedalling. The drive
@@ -1028,6 +1192,9 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 			surface_type = surf
 			_surface_initialized = true
 			surface_changed.emit(surface_type)
+
+	# Riding wear on parts (crashes add bigger hits via hard_impact).
+	_tick_parts_wear(dt, fwd_speed, any_grounded, _applied_brake)
 
 	# Impact detection.
 	if _impact_cd_timer > 0.0:

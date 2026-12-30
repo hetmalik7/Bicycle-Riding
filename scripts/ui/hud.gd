@@ -15,10 +15,10 @@ extends Control
 @onready var _toast: Toast = $Toast
 @onready var _bike_picker: BikePicker = $BikePicker
 @onready var _crosshair: Crosshair = $Crosshair
+@onready var _repair_view: RepairView = $RepairView
 
 var _player: Player
 var _bike: Bike
-var _repair_view: Control = null
 
 
 func _ready() -> void:
@@ -32,7 +32,7 @@ func _ready() -> void:
 	_gear_indicator.bind(_bike)
 	_player.item_added.connect(_on_item_added)
 	_bike_picker.bike_chosen.connect(_on_bike_chosen)
-	_repair_view = get_node_or_null("RepairView") as Control
+	_repair_view.bind(_player, _bike)
 	_wire_touch_controls.call_deferred()
 	_update_crosshair()
 
@@ -62,8 +62,7 @@ func is_bike_picker_open() -> bool:
 
 ## True while any overlay that should swallow world input is open.
 func is_modal_open() -> bool:
-	return is_inventory_open() or is_bike_picker_open() \
-		or (_repair_view != null and _repair_view.visible)
+	return is_inventory_open() or is_bike_picker_open() or _repair_view.visible
 
 
 ## Confirms the opening bike picker with `variant_id` (or the highlighted bike
@@ -80,11 +79,14 @@ func choose_bike(variant_id: String = "") -> bool:
 
 
 func _on_bike_chosen(variant_id: String) -> void:
-	_bike.set_variant(variant_id)
+	if _bike.set_variant(variant_id):
+		AudioManager.sfx("bike_select", -2.0)
 
 
 func _on_item_added(item_id: String, count: int) -> void:
 	_toast.show_message("+%d %s added to inventory" % [count, ItemDB.name_of(item_id)])
+	AudioManager.sfx("pickup", -3.0)
+	AudioManager.sfx("toast", -10.0)
 
 
 func open_inventory() -> void:
@@ -111,11 +113,17 @@ func _wire_touch_controls() -> void:
 
 
 func _on_status_pressed() -> void:
-	if _repair_view != null and not is_inventory_open():
-		_repair_view.call("open")
+	if is_bike_picker_open() or is_inventory_open():
+		return
+	_repair_view.open()
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event.is_action_pressed("ui_cancel") and _inventory_panel.visible:
+	if not event.is_action_pressed("ui_cancel"):
+		return
+	if _inventory_panel.visible:
 		_inventory_panel.close()
+		get_viewport().set_input_as_handled()
+	elif _repair_view.visible:
+		_repair_view.close()
 		get_viewport().set_input_as_handled()

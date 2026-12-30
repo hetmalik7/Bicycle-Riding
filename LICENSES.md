@@ -106,3 +106,54 @@ Phase B pass.
   `rock_tex`, `mud_tex`, `wet_tex`, `asphalt_tex`). With `tex_amount = 0` the
   shader falls back to its flat painted colours and none of these files are
   needed visually.
+
+## 3. Phase D audio — original generated sounds + CC0 ambience beds
+
+### 3a. Project-owned generated audio (`tools/gen_audio.py`)
+
+All of `assets/audio/sfx/*.wav` (31 files, 22.05 kHz 16-bit mono PCM) and
+`assets/audio/music/*.ogg` (3 files, 22.05 kHz OGG Vorbis) are synthesized from
+scratch by `tools/gen_audio.py` using only the Python standard library + ffmpeg
+(no samples or third-party recordings). Regenerate with:
+
+```sh
+python3 tools/gen_audio.py            # all SFX + music
+python3 tools/gen_audio.py --sfx      # SFX / loops only
+python3 tools/gen_audio.py --music    # music loops only
+godot --headless --path . --import
+```
+
+- **SFX / loops (`assets/audio/sfx/`):** one-shots `ui_tap`, `pickup`, `toast`,
+  `bike_select`, `bike_swap`, `eat`, `drink`, `bottle_fill`, `repair_success`,
+  `repair_fail`, `rest`, `mount`, `dismount`, `wade_splash`, `gear_click`,
+  `impact`; surface footstep variants `footstep_grass_1..3`,
+  `footstep_road_1..3`, `footstep_mud_1..3`; seamless loops `tire_grass`,
+  `tire_road`, `tire_mud`, `chain_whir`, `wind_loop`, `brake_scrub`.
+- **Music (`assets/audio/music/`):** calm ambient loops `music_day.ogg`
+  (32 s), `music_night.ogg` (32 s) and the softer opening/picker loop
+  `music_picker.ogg` (24 s), crossfaded with the day/night cycle and picker.
+
+These files are project-owned with no third-party licence obligations.
+
+### 3b. CC0 world ambience beds (`assets/audio/ambience/`)
+
+All four are **CC0 1.0 (public domain)** (no attribution required). Each was
+re-encoded to OGG Vorbis with level/trim treatment by `tools/fetch_ambience.sh`:
+
+| Project file | Source & CC0 proof | Author | Transform |
+|---|---|---|---|
+| `day_birds.ogg` | OpenGameArt [AMB Morning Sounds (Perfect Loop)](https://opengameart.org/content/amb-morning-sounds-perfect-loop) — `https://opengameart.org/sites/default/files/amb_morning_0.ogg`, page license **CC0** | Kresiek The Furry | Full 63 s loop kept, +5 dB, OGG Vorbis q3 |
+| `day_wind.ogg` | OpenGameArt [Park ambiences](https://opengameart.org/content/park-ambiences) — `https://opengameart.org/sites/default/files/park_ambience_wind.wav`, page license **CC0** | Thimras | First 33 s of 74 MB WAV (HTTP range request), 2 s crossfade into a 31 s seamless loop, +14 dB, OGG Vorbis q3 |
+| `night_crickets.ogg` | OpenGameArt [Crickets Ambient Noise - loopable](https://opengameart.org/content/crickets-ambient-noise-loopable) — `https://opengameart.org/sites/default/files/crickets_1.mp3`, page license **CC0** | Wolfgang_ | Full 11 s loop kept, +10 dB, OGG Vorbis q4 |
+| `stream_water.ogg` | Internet Archive [soundica-fs-550756-water-stream](https://archive.org/details/soundica-fs-550756-water-stream) (Freesound sound 550756, CC0) — `https://archive.org/download/soundica-fs-550756-water-stream/550756.mp3` | chrov_ | 33 s from 1:40, 2 s crossfade into a 31 s seamless loop, +3 dB, OGG Vorbis q3 |
+
+Re-download and rebuild all four (needs `curl` + `ffmpeg`):
+
+```sh
+bash tools/fetch_ambience.sh
+godot --headless --path . --import
+```
+
+**Used by:** `scripts/audio/audio_manager.gd` (`Ambient` bus): day birds + wind
+fade in during the day, crickets at night, stream water fades in near rivers
+and ponds within 15 m.

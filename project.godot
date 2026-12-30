@@ -15,8 +15,13 @@ run/main_scene="res://scenes/world/world.tscn"
 config/features=PackedStringArray("4.8", "Mobile")
 config/icon="res://icon.svg"
 
+[audio]
+
+buses/default_bus_layout="res://assets/audio/default_bus_layout.tres"
+
 [autoload]
 
+Audio="*res://scripts/audio/audio_manager.gd"
 
 [display]
 

@@ -59,6 +59,7 @@ func interact(id: String, player: Node) -> bool:
 		return false
 	cycle.skip_to_sunrise()
 	p.survival.refill_stamina()
+	AudioManager.sfx("rest", -2.0)
 	return true
 
 

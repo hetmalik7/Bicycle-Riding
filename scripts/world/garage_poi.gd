@@ -183,6 +183,7 @@ func _take_bike() -> bool:
 	bike.reset_to_spawn(Transform3D(Basis(Vector3.UP, yaw), spot))
 	state["taken"] = true
 	_clear_display()
+	AudioManager.sfx("bike_swap", -2.0)
 	return true
 
 

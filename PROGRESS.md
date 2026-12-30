@@ -621,3 +621,62 @@ User on-device check of hand-pickup flow, toast and rarity; tune `garage_chunk_c
 
 ### Exact next step
 User on-device check of crosshair aiming on foot (loot, berries, clean bike, Mount, water, night Rest); tune `aim_assist` / `aim_range` if targets are too hard or too easy to hit, then commit on `look-cc0` when asked.
+
+---
+
+## 2026-12-30 — Phase C: bike damage/wear, repair rules + 3D RepairView modal (uncommitted, `look-cc0`)
+
+### Done
+- **Part damage model (`scripts/bike/bike.gd`):** `parts` dictionary for the 5 `ItemDB.BIKE_PARTS` (`wheel_front`, `wheel_rear`, `chain`, `brakes`, `fork`), all starting at 1.0; `condition_of()`, `set_part_condition()` (clamps 0..1, updates factors, emits new `condition_changed(part, condition)`), `apply_part_damage()`, `reset_parts()`, and `"parts"` in `get_telemetry()`.
+- **Wear & crash damage:** new inspector Damage exports — `wheel_wear_per_m` 0.00005, `fork_wear_per_m` 0.00004, `chain_wear_per_m` 0.00010 (while pedalling, scaled by throttle), `brake_wear_per_m` 0.00030 (scaled by brake input), surface multipliers `road_wear_factor` 0.6 / `mud_wear_factor` 1.6 (other 1.0, airborne 0 wear), `impact_base_damage` 0.06, `impact_damage_per_mps` 0.035, `part_stop_condition` 0.10. `_tick_parts_wear()` runs in `_integrate_forces`; `hard_impact` is connected in `_ready` to `_on_hard_impact`, which damages both wheels by base + per-m/s above `hard_impact_delta_v` (4.5) and the fork by 75% of that (chain/brakes untouched).
+- **Condition drives existing factors:** `part_factor_for(condition)` is 0 at/below `part_stop_condition` and rises linearly to 1.0 at full; `_update_part_factors()` maps wheels/chain/brakes/fork to `wheel_front_factor`, `wheel_rear_factor`, `chain_force_factor`, `brake_factor`, `frame_speed_factor`. Badly damaged parts stop the bike working: `current_speed_cap()` returns 0 when either wheel or `frame_speed_factor` is 0; `engine_force` is 0 when chain or rear wheel factor is 0; `brake_factor` 0 gives no brake force in `_wheel_step`. Worn-but-working parts gradually cut speed cap/drive/braking.
+- **Repair rules (`Bike.can_repair(part, inventory)`, `Bike.repair_part(part, inventory)`):** requires a non-full part, a matching part item (`ItemDB.PART_ITEM_KIND` → `Inventory.lowest_part_for_kind`) and `ItemDB.SCRAP_COST_PER_REPAIR` (2) Scrap. Uses the lowest tier first, restores `ItemDB.TIER_REPAIR[tier]` (+25/50/75/100%, capped 1.0), consumes the part + 2 Scrap only on success, and rejects full parts/missing items without consuming anything.
+- **RepairView UI (`scenes/ui/repair_view.tscn`, `scripts/ui/repair_view.gd`, new `class_name RepairView`):** full-screen node-based modal on `alto_theme.tres` with `Dim` + centred glass `PanelContainer`. Left: `Showcase` `SubViewportContainer` → isolated `SubViewport` (`own_world_3d`, own environment + sun + fill light + camera) showing a copy of the active bike model (`BikeVariants.model_path`), drag-to-rotate + slow auto-turn, camera auto-framed from mesh bounds; selected part name, tier + % (`ItemDB.condition_name`), recipe/cost text (`ItemDB.repair_cost_text`, restore %, or missing message), `Repair` button. Right: 5 `Button` rows (icon, name, `TextureProgressBar` condition bar, %) selecting the part, grid of `ROW_PATHS`. `bind(player, bike)`, `open()`, `close()`, `select_part()`, live refresh on `condition_changed` + `Inventory.changed`, showcase reloads on bike variant change. Wired into `hud.tscn` as `RepairView`; `Hud` binds it, `is_modal_open()` includes it, Status button opens it on foot near the parked bike (blocked while picker/bag open), `ui_cancel` closes it; TouchControls and crosshair hide while open.
+- **Day/night fix:** `scenes/world/world.tscn` had stray `DayNightCycle` overrides `day_duration = 500.0` / `night_duration = 90.0` (from the Phase B scene re-save) contradicting the 5 min day / 3 min night requirement and failing `test_day_night`; removed the overrides so the script defaults (300 / 180 s) apply.
+- **Tests:** new `tests/test_repair.gd` (107 checks) covering catalog/telemetry, clamping + signal, factor mapping, deterministic wear formulas + surface/airborne cases, slow 10-min wear, hard-impact formula, broken-part lock-outs (cap/engine force 0), all repair tiers/consumption/lowest-tier-first/rejections, real 1.5 m drop damage, real riding + braking wear, and RepairView structure/theme/showcase/selection/live updates/repair/rotation/close/variant swap. `tests/test_interact.gd` 169 → 176 checks (Status opens RepairView, modal hides TouchControls + crosshair, Close and `ui_cancel` close it). `tests/test_raycast_bike.gd` 131 checks now resets parts before each handling scenario and zeroes distance wear at setup so undamaged-physics checks stay isolated from the new wear system. `tools/run_tests.sh` maps bike/ui/player changes to `test_repair`.
+
+### Verified
+- `bash tools/run_tests.sh all -j 4`: **16/16 suites, 1281/1281 checks passed** (bike 45, bike_rig 66, bike_variants 43, day_night 129, forest_props 42, gears 42, interact 176, raycast_bike 131, repair 107, streams 49, surfaces 21, survival_inventory 86, terrain 34, terrain_generator 66, touch_controls 99, world_pois 145).
+- Xvfb GL Compatibility 1440×648 render inspected (`/tmp/repair_view.png`): themed Bike Repair panel fits with margins, 3D MTB model visible and framed in the dark SubViewport, 5 part rows with icons / condition bars / percentages, selected Chain & Cranks row highlighted with `Rusted (42%)`, `Old Chain + 2 Scrap (+75%)` recipe, enabled Repair button, Close button. Temporary screenshot script removed.
+
+### Still unverified
+- On-device Poco M6 5G: wear pace over a real 10–15 min ride, crash damage feel, repair view layout on the phone (1440×648 reference checked only), touch drag-to-rotate on the 3D showcase, SubViewport model brightness/performance on the mobile renderer, Status button flow near the parked bike.
+
+### Exact next step
+User on-device check of wear/crash damage and the RepairView modal (open from Status, select part, rotate showcase, repair with found parts + Scrap), tune wear/damage rates or showcase brightness if needed; then Step 7 Android export to the Poco and commit on `look-cc0` when asked.
+
+---
+
+## 2026-12-30 — Phase D: sounds and music (uncommitted, `look-cc0`)
+
+### Done
+- **Audio manager (`scripts/audio/audio_manager.gd`, `class_name AudioManager`, autoload `Audio` in `project.godot`):** `Music` / `SFX` / `Ambient` buses (`assets/audio/default_bus_layout.tres`, Music -3 dB / SFX 0 dB / Ambient -2 dB → Master; **no mute button**, phone volume only). 12 pooled one-shot `AudioStreamPlayer`s, pre-built music/ambience/bike loop players, stream cache with runtime loop flags (WAV `LOOP_FORWARD`, OGG `loop = true`; `.import` untouched). Static `AudioManager.sfx()` / `AudioManager.footstep()` facade so scripts compile under `godot -s`, deterministic `advance_audio(delta)` for tests. `Bike` gained lightweight `audio_*` getters so the per-frame bike loop update allocates no telemetry dictionary or strings.
+- **Bike sound layers:** tire roll per surface (`tire_grass`/`tire_road`/`tire_mud`, gain/pitch from speed, off in air), `wind` from speed (also airborne, super-linear), `chain` whir from pedalling cadence (silent coasting), `brake` scrub from brake pressure × rolling speed; `gear_changed` → `gear_click`, `hard_impact` → `impact`.
+- **Music & ambience:** original calm loops `music_day.ogg` / `music_night.ogg` (32 s) crossfade from `DayNightCycle.night` (2.5 s), `music_picker.ogg` (24 s) plays at softer gain while the opening picker is open; CC0 beds `day_birds.ogg` + `day_wind.ogg` (day) / `night_crickets.ogg` (night) crossfade (1.8 s); `stream_water.ogg` fades in (1 s) within 15 m of rivers/ponds using `TerrainGenerator.stream_distance`.
+- **Event one-shots wired:** `ui_tap` via `get_tree().node_added` hook on every `BaseButton`/`TouchScreenButton`; `pickup` + `toast` on item pickup and `bike_select` on picker confirm (`hud.gd`), `bike_swap` (`garage_poi.gd`), `rest` (`shelter_zone.gd`), `repair_success` / `repair_fail` (`repair_view.gd`), `mount` / `dismount` / `eat` / `drink` / `bottle_fill` / surface footsteps every 1.45 m + `wade_splash` in deep water (`player.gd`).
+- **Assets:** `tools/gen_audio.py` (stdlib Python + ffmpeg) generates 31 original WAV SFX/loops (22.05 kHz mono) + 3 OGG music loops into `assets/audio/sfx/` and `assets/audio/music/`; `tools/fetch_ambience.sh` downloads and converts the 4 CC0 ambience beds into `assets/audio/ambience/`. `LICENSES.md` §3 lists sources, CC0 proof, transforms and re-download/generate commands. Ran `godot --headless --path . --import`.
+- **Tests & docs:** new `tests/test_audio.gd` (287 checks — buses/sends/no-mute, all asset files load with correct type/duration, pool reuse + `sfx_played`, loop flags, footstep mapping, pure bike mapping for speed/surface/airborne/cadence/brake, world integration of picker→day→night music + ambience crossfades, bike loops following telemetry, stream proximity fade, gear/impact/pickup/eat/drink/wade/bottle fill/mount/dismount/repair/rest/UI-tap events, no Mute button scan). `tools/run_tests.sh` maps audio/world/player/ui/bike changes to `test_audio`. `README.md` Audio section, `ROADMAP.md` Phase D item, `LICENSES.md` §3 updated.
+
+### Verified
+- `bash tools/run_tests.sh all -j 4`: **17/17 suites, 1568/1568 checks passed** (audio 287, bike 45, bike_rig 66, bike_variants 43, day_night 129, forest_props 42, gears 42, interact 176, raycast_bike 131, repair 107, streams 49, surfaces 21, survival_inventory 86, terrain 34, terrain_generator 66, touch_controls 99, world_pois 145).
+
+### Still unverified
+- On-device Poco M6 5G: actual audio mix/levels through the phone speaker (music vs SFX vs ambience balance), bike loop feel while riding (tire/wind/chain/brake pitch and volume), footstep cadence, UI tap loudness, whether MediaPlayer keeps looping cleanly in the background, CPU/battery cost of the always-running audio players. Headless tests cannot listen to sound; only structure/state/stream behavior was checked.
+
+### Exact next step
+User on-device check of Phase D audio (ride on foot and bike by day and night, near a stream, in picker, repair, rest) and tune `MUSIC_LEVELS` / `AMBIENCE_LEVELS` / loop gain constants in `scripts/audio/audio_manager.gd` if the mix is off; then Step 8 Android export to the Poco and commit on `look-cc0` when asked.
+
+---
+
+## 2026-12-30 — Phase D audio fix: remove motorbike-like engine drone from bike loops (uncommitted, `look-cc0`)
+
+### Done
+- **Root cause:** the generated bike loops (`tools/gen_audio.py`) contained sustained low-frequency tones and sub-300 Hz rumble — `chain_whir.wav` used 90/180 Hz sine tones with a 45 Hz rasp, `tire_road.wav` added a 95/190 Hz hum over low rumble, and the wind/tire loops had heavy lowpass rumble layers. Pitch-shifted down at low speed by `AudioManager`, these read as a motorbike engine/motor drone.
+- **Fix:** rewrote all six bike loops as high-frequency bicycle sounds with no sustained low tones — `chain_whir` is now 24 short bright pawl/link ticks per 1.2 s (3.2–4.6 kHz pings + >1.8 kHz click noise) over thin 2.6–7.2 kHz roller hiss; `tire_road` is smooth 1.4–5.6 kHz tire sizzle + light tread grain; `tire_grass` is soft 0.9–4.2 kHz swish + 2.2–5.6 kHz grain; `tire_mud` is squelchy 0.42–2.6 kHz wet slap + splatter; `wind_loop` is airy 0.65–4.2 kHz gusting noise; `brake_scrub` is 2.2–6.5 kHz friction hiss with a light 1.75/2.62 kHz shiver. Final highpass (320–1200 Hz) on each loop. Narrowed pitch ranges in `scripts/audio/audio_manager.gd` (tire 0.88–1.35, wind 0.88–1.25, chain 0.9–1.55) so slow speeds no longer pitch loops down into a drone. Regenerated SFX (`python3 tools/gen_audio.py --sfx`) and ran `godot --headless --path . --import`.
+- **Tests:** `tests/test_audio.gd` 287/287 pass; measured <300 Hz energy in every bike loop is now 0.7–3.4 % (was dominated by 90/95 Hz tones and low rumble).
+
+### Still unverified
+- On-device Poco M6 5G listening check: confirm the new bicycle loops (tire swish/hiss, chain ticking, airy wind, brake hiss) sound right and sit well in the mix at speed.
+
+### Exact next step
+User on-device listen to the updated bike loops; tweak loop gains/pitches in `scripts/audio/audio_manager.gd` or timbre in `tools/gen_audio.py` if still off, then Step 8 Android export.

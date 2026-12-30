@@ -69,6 +69,10 @@ var _pitch: float = 0.0
 var _look_finger: int = -1
 var _mouse_look: bool = true
 var _spawn_transform: Transform3D
+var _step_accum: float = 0.0
+
+## Metres walked between on-foot footstep sounds.
+const FOOTSTEP_STRIDE := 1.45
 
 
 func _enter_tree() -> void:
@@ -245,6 +249,7 @@ func fill_bottle() -> bool:
 	if not inventory.remove("empty_bottle", 1):
 		return false
 	inventory.add("water_bottle", 1)
+	AudioManager.sfx("bottle_fill", -4.0)
 	return true
 
 
@@ -263,6 +268,7 @@ func use_inventory_item(id: String) -> bool:
 	var returns := str(def.get("returns", ""))
 	if not returns.is_empty():
 		inventory.add(returns, 1)
+	AudioManager.sfx("drink" if action == "Drink" else "eat", -4.0)
 	return true
 
 
@@ -327,6 +333,24 @@ func _physics_process(delta: float) -> void:
 	else:
 		velocity.y -= gravity * delta
 	move_and_slide()
+	_tick_footsteps(delta)
+
+
+## Plays a surface-appropriate footstep every FOOTSTEP_STRIDE metres walked;
+## wading in stream water splashes instead.
+func _tick_footsteps(delta: float) -> void:
+	var planar := Vector2(velocity.x, velocity.z).length()
+	if planar < 0.6 or not is_on_floor():
+		_step_accum = minf(_step_accum, FOOTSTEP_STRIDE * 0.5)
+		return
+	_step_accum += planar * delta
+	if _step_accum < FOOTSTEP_STRIDE:
+		return
+	_step_accum = 0.0
+	var surface := "grass"
+	if _terrain != null and is_instance_valid(_terrain):
+		surface = _terrain.surface_at(global_position.x, global_position.z)
+	AudioManager.footstep(surface, water_depth_here() > 0.08)
 
 
 func _tick_survival(delta: float) -> void:
@@ -410,9 +434,11 @@ func _mount() -> void:
 		return
 	_on_bike = true
 	velocity = Vector3.ZERO
+	_step_accum = 0.0
 	_look_finger = -1
 	_shape.set_deferred("disabled", true)
 	_camera.current = false
+	AudioManager.sfx("mount", -3.0)
 
 
 func _dismount() -> void:
@@ -431,6 +457,8 @@ func _dismount() -> void:
 	_reset_pitch()
 	_look_finger = -1
 	_on_bike = false
+	_step_accum = 0.0
 	_shape.set_deferred("disabled", false)
 	_bike.park()
 	_camera.current = true
+	AudioManager.sfx("dismount", -3.0)

@@ -21,6 +21,12 @@ func _initialize() -> void:
 func _run() -> void:
 	_build_world()
 	_build_bike()
+	# Baseline handling suite: measure undamaged physics without slow distance
+	# wear (wear, impacts and broken parts are covered by tests/test_repair.gd).
+	_bike.wheel_wear_per_m = 0.0
+	_bike.fork_wear_per_m = 0.0
+	_bike.chain_wear_per_m = 0.0
+	_bike.brake_wear_per_m = 0.0
 	await _wait(0.1)
 	_spawn_tf = _bike.global_transform
 	_bike.mount()
@@ -125,6 +131,8 @@ func _test_settle_sag() -> void:
 
 
 func _test_gear_shifts_and_acceleration() -> void:
+	# Baseline handling tests start from a healthy bike (wear/impact in earlier scenarios would otherwise carry over).
+	_bike.reset_parts()
 	_bike.set_inputs(0.0, 0.0, 0.0)
 	_bike.reset_to_spawn()
 	await _wait(0.2)
@@ -174,6 +182,8 @@ func _select_gear(index: int) -> void:
 
 
 func _test_steer_input_shape() -> void:
+	# Baseline handling tests start from a healthy bike (wear/impact in earlier scenarios would otherwise carry over).
+	_bike.reset_parts()
 	_bike.set_inputs(0.0, 0.0, 0.0)
 	_select_gear(3)
 	_bike.reset_to_spawn()
@@ -199,6 +209,8 @@ func _test_steer_input_shape() -> void:
 
 
 func _test_steer_right_yaw_and_lean() -> void:
+	# Baseline handling tests start from a healthy bike (wear/impact in earlier scenarios would otherwise carry over).
+	_bike.reset_parts()
 	_bike.set_inputs(0.0, 0.0, 0.0)
 	_select_gear(3)
 	_bike.reset_to_spawn()
@@ -243,6 +255,8 @@ func _launch_at_speed(speed: float) -> void:
 
 
 func _test_high_speed_cornering_and_front_brake() -> void:
+	# Baseline handling tests start from a healthy bike (wear/impact in earlier scenarios would otherwise carry over).
+	_bike.reset_parts()
 	# High-speed coasting turn: the bike must hold its speed and stay hooked up
 	# (no sideways slide) just like coasting straight.
 	await _launch_at_speed(15.0)
@@ -321,6 +335,8 @@ func _test_high_speed_cornering_and_front_brake() -> void:
 
 
 func _test_air_control_and_landing() -> void:
+	# Baseline handling tests start from a healthy bike (wear/impact in earlier scenarios would otherwise carry over).
+	_bike.reset_parts()
 	_bike.set_inputs(0.0, 0.0, 0.0)
 	_select_gear(3)
 	_bike.reset_to_spawn()
@@ -419,6 +435,8 @@ func _measure_turn_braking(mode: String) -> Dictionary:
 
 
 func _test_brake_turn_stability() -> void:
+	# Baseline handling tests start from a healthy bike (wear/impact in earlier scenarios would otherwise carry over).
+	_bike.reset_parts()
 	var coast_turn: Dictionary = await _measure_turn_braking("coast")
 	var brake_turn: Dictionary = await _measure_turn_braking("combined")
 	var rear_turn: Dictionary = await _measure_turn_braking("rear")
@@ -454,6 +472,8 @@ func _test_brake_turn_stability() -> void:
 
 
 func _test_brake_no_reverse_no_jitter() -> void:
+	# Baseline handling tests start from a healthy bike (wear/impact in earlier scenarios would otherwise carry over).
+	_bike.reset_parts()
 	_bike.set_inputs(0.0, 0.0, 0.0)
 	_bike.shift_gear(3)
 	_bike.reset_to_spawn()
@@ -486,6 +506,8 @@ func _test_brake_no_reverse_no_jitter() -> void:
 
 
 func _test_brake_dive() -> void:
+	# Baseline handling tests start from a healthy bike (wear/impact in earlier scenarios would otherwise carry over).
+	_bike.reset_parts()
 	_bike.set_inputs(0.0, 0.0, 0.0)
 	_select_gear(3)
 	_bike.reset_to_spawn()
@@ -525,6 +547,8 @@ func _measure_braking_rear_slip(front_brake: float, rear_brake: float) -> float:
 
 
 func _test_split_brake_rear_grip() -> void:
+	# Baseline handling tests start from a healthy bike (wear/impact in earlier scenarios would otherwise carry over).
+	_bike.reset_parts()
 	var front_only := await _measure_braking_rear_slip(0.6, 0.0)
 	var split_rear := await _measure_braking_rear_slip(0.6, 0.4)
 	print("[raycast] rear lateral slip after 0.10 s brake: front-only %.3f m/s, split rear %.3f m/s" % [front_only, split_rear])
@@ -537,6 +561,8 @@ func _test_split_brake_rear_grip() -> void:
 
 
 func _test_action_brake_channels() -> void:
+	# Baseline handling tests start from a healthy bike (wear/impact in earlier scenarios would otherwise carry over).
+	_bike.reset_parts()
 	_bike.set_inputs(0.0, 0.0, 0.0)
 	_bike.reset_to_spawn()
 	await _wait(0.2)
@@ -576,6 +602,8 @@ func _test_action_brake_channels() -> void:
 
 
 func _test_chase_camera() -> void:
+	# Baseline handling tests start from a healthy bike (wear/impact in earlier scenarios would otherwise carry over).
+	_bike.reset_parts()
 	_bike.set_inputs(0.0, 0.0, 0.0)
 	_bike.reset_to_spawn()
 	await _wait(0.2)
@@ -620,6 +648,8 @@ func _test_chase_camera() -> void:
 
 
 func _test_pedal_pulse_and_coast() -> void:
+	# Baseline handling tests start from a healthy bike (wear/impact in earlier scenarios would otherwise carry over).
+	_bike.reset_parts()
 	_bike.set_inputs(0.0, 0.0, 0.0)
 	_select_gear(2)
 	_bike.reset_to_spawn()
@@ -673,6 +703,8 @@ func _test_pedal_pulse_and_coast() -> void:
 
 
 func _test_reset_to_spawn() -> void:
+	# Baseline handling tests start from a healthy bike (wear/impact in earlier scenarios would otherwise carry over).
+	_bike.reset_parts()
 	_bike.set_inputs(0.0, 1.0, 0.0)
 	await _wait(1.0)
 	_check(_bike.global_position.distance_to(_spawn_tf.origin) > 1.0, "reset setup: moved away from spawn")
@@ -695,6 +727,8 @@ func _test_reset_to_spawn() -> void:
 
 
 func _test_hard_impact_and_surface() -> void:
+	# Baseline handling tests start from a healthy bike (wear/impact in earlier scenarios would otherwise carry over).
+	_bike.reset_parts()
 	_impact_events.clear()
 	_bike.reset_to_spawn()
 	await _wait(0.2)
@@ -731,6 +765,8 @@ func _run_stress_ticks(use_split: bool) -> bool:
 
 
 func _test_600_ticks_finite() -> void:
+	# Baseline handling tests start from a healthy bike (wear/impact in earlier scenarios would otherwise carry over).
+	_bike.reset_parts()
 	_bike.clear_external_inputs()
 	_bike.use_sphere_cast = true
 	_bike.reset_to_spawn()

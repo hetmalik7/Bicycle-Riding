@@ -35,20 +35,22 @@ suites_for_path() {
 		tests/test_*.gd) basename "$p" .gd ;;
 		scripts/bike/bike_variants.gd)
 			echo "test_bike_variants test_interact" ;;
+		scripts/audio/*|assets/audio/*)
+			echo "test_audio" ;;
 		scripts/bike/*|scenes/bike/*|scenes/dev/test_ground.tscn)
-			echo "test_raycast_bike test_bike test_bike_rig test_gears test_bike_variants test_touch_controls test_surfaces test_interact" ;;
+			echo "test_raycast_bike test_bike test_bike_rig test_gears test_bike_variants test_touch_controls test_surfaces test_interact test_repair test_audio" ;;
 		scripts/ui/*|scenes/ui/*)
-			echo "test_touch_controls test_bike test_interact" ;;
+			echo "test_touch_controls test_bike test_interact test_repair test_audio" ;;
 		scripts/player/*|scripts/items/*|scenes/player/*)
-			echo "test_survival_inventory test_interact test_world_pois" ;;
+			echo "test_survival_inventory test_interact test_world_pois test_repair test_audio" ;;
 		scripts/world/world_pois.gd|scripts/world/poi_loot.gd|scripts/world/garage_poi.gd|scripts/world/shack_poi.gd|scripts/world/berry_bush.gd|scripts/world/shelter_zone.gd)
-			echo "test_world_pois test_interact test_forest_props" ;;
+			echo "test_world_pois test_interact test_forest_props test_audio" ;;
 		scripts/world/TerrainGenerator.gd|scenes/world/world.tscn|assets/world/terrain.gdshader|assets/world/water.gdshader)
-			echo "test_terrain_generator test_terrain test_streams test_forest_props test_surfaces test_interact test_day_night" ;;
+			echo "test_terrain_generator test_terrain test_streams test_forest_props test_surfaces test_interact test_day_night test_audio" ;;
 		scripts/world/forest_props.gd)
 			echo "test_forest_props test_terrain test_world_pois" ;;
 		scripts/world/day_night_cycle.gd|assets/world/day_night_sky.gdshader)
-			echo "test_day_night test_world_pois" ;;
+			echo "test_day_night test_world_pois test_audio" ;;
 		docs/*|tools/*|README.md|PROGRESS.md|*.md|*.png|*.import|.nomedia)
 			;;
 		*) echo "ALL" ;;

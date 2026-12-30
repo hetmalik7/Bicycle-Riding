@@ -396,6 +396,31 @@ func _test_touch_interact_mount() -> void:
 	await _frames(1)
 	_controls.status_pressed.disconnect(cb)
 	_check(got[0], "Status button emits status_pressed")
+	var repair_view := _hud.get_node_or_null("RepairView") as RepairView
+	await _frames(1)
+	_check(repair_view != null and repair_view.visible and _hud.is_modal_open(),
+		"Status button opens the RepairView modal")
+	_check(not _controls.get_node("Joystick").visible and not status.visible,
+		"touch controls hide while the RepairView is open")
+	_check(not _crosshair.visible, "the crosshair hides while the RepairView is open")
+	if repair_view != null:
+		(repair_view.get_node("Center/Panel/VBox/Close") as Button).pressed.emit()
+		await _frames(1)
+		_check(not repair_view.visible and not _hud.is_modal_open(),
+			"RepairView Close button closes the modal")
+		_check(_controls.get_node("Joystick").visible and status.visible and _crosshair.visible,
+			"touch controls, Status and crosshair return after RepairView closes")
+		# ui_cancel also closes it.
+		status.pressed.emit()
+		await _frames(1)
+		_check(repair_view.visible, "Status button reopens the RepairView")
+		var cancel := InputEventAction.new()
+		cancel.action = "ui_cancel"
+		cancel.pressed = true
+		_hud._unhandled_input(cancel)
+		await _frames(1)
+		_check(not repair_view.visible and not _hud.is_modal_open(),
+			"ui_cancel closes the RepairView modal")
 
 	# Interact via the touch button's action (the button drives the InputMap
 	# action; the player reacts to just_pressed). Use the action press path.
@@ -750,10 +775,11 @@ func _test_pedal_block_and_drain() -> void:
 	var mid := _bike.speed_cap_for_water(_bike.water_slow_depth * 0.5)
 	_check(mid < _bike.max_forward_speed and mid > _bike.speed_cap_for_water(_bike.water_slow_depth),
 		"water slowdown grows with depth")
+	_bike.reset_parts()
 	_bike.frame_speed_factor = 0.5
 	_check(is_equal_approx(_bike.current_speed_cap(), _bike.max_forward_speed * 0.5),
 		"frame damage factor caps top speed")
-	_bike.frame_speed_factor = 1.0
+	_bike.reset_parts()
 
 
 func _test_water_slowdown() -> void:

@@ -127,5 +127,3 @@ transform = Transform3D(0.8166, 0, 0.5772, 0, 1, 0, -0.5772, 0, 0.8166, 1.2, 0.0
 
 [node name="DayNightCycle" type="Node" parent="." unique_id=2077864548]
 script = ExtResource("6_cycle")
-day_duration = 500.0
-night_duration = 90.0
